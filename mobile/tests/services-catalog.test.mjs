@@ -46,6 +46,29 @@ test('search and filters find items outside the first 100 ranking positions', ()
   assert.equal(selectGifts(products).length,100);
 });
 
+test('ranking combines recipient, occasion, category and budget for tagged and untagged products', () => {
+  const products = [
+    { ...row('tagged', 'coffee_tea', 12), occasions: ['invitation'] },
+    row('untagged', 'coffee_tea', 15),
+    { ...row('wrong-occasion', 'coffee_tea', 20), occasions: ['birthday'] },
+    { ...row('above-budget', 'coffee_tea', 25), price_krw: 40000 },
+    row('wrong-category', 'decor', 30),
+    { ...row('wrong-recipient', 'personal_care', 35), occasions: ['invitation'] },
+    row('child', 'toy', 8),
+    row('partner', 'jewelry', 9),
+  ];
+  assert.deepEqual(
+    selectGifts(products, { recipient: '부모님', occasion: '집들이', filter: '커피·차', priceLimit: 30000 }).map(gift => gift.id),
+    ['untagged', 'tagged'],
+  );
+  assert.deepEqual(
+    selectGifts(products, { recipient: '부모님', occasion: '집들이', priceLimit: 30000 }).map(gift => gift.id),
+    ['wrong-category', 'untagged', 'tagged'],
+  );
+  assert.deepEqual(selectGifts(products, { recipient: '아이', occasion: '생일' }).map(gift => gift.id), ['child']);
+  assert.deepEqual(selectGifts(products, { recipient: '연인', occasion: '기념일' }).map(gift => gift.id), ['partner']);
+});
+
 test('the app catalog follows the chat server CATALOG_SOURCE, then the app setting', async () => {
   const { resolveCatalogSource } = await import('../src/services/catalogSource.ts');
   const health = catalog => async () => Response.json({ ok: true, catalog });

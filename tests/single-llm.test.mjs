@@ -21,3 +21,15 @@ test('Gemini shipping clarification uses fast replies and clears only the resolv
  assert.equal(fastRuleTurn({...input,issues:['알레르기 성분을 알려주세요.']},products),null);
 });
 test('Gemini schema uses catalog categories and allergen names',async()=>{let schema;await llmTurn(body(),products,{apiKey:'k',fetcher:async(url,req)=>{schema=JSON.parse(req.body).generationConfig.responseJsonSchema;return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({state:singleInitial(),question:null})}]}}]});}});const s=schema.properties.state.properties;assert.ok(s.excluded_categories.items.enum.includes('coffee_tea'));assert.ok(!s.excluded_categories.items.enum.includes('hangwa'));assert.ok(s.excluded_ingredients.items.enum.includes('견과류'));assert.ok(s.preferences.items.enum.includes('category:jewelry'));});
+
+test('a rephrased budget question keeps amount buttons and an amount resolves it',()=>{
+ const clarification='예산은 얼마까지 생각하시나요?';
+ const state={...singleInitial(),recipients:['부모님'],occasion:'명절'};
+ const session={state,issues:[clarification]};
+ assert.deepEqual(singleQuestion(session),{key:'amount',text:clarification,choices:['5만 원','10만 원','20만 원']});
+ const turn=fastRuleTurn({...session,text:'10만 원',source:'quick_reply'},products);
+ assert.equal(turn.session.state.budget.amount_krw,100000);
+ assert.deepEqual(turn.session.issues,[]);
+ assert.equal(turn.question.key,'shipping');
+ assert.equal(singleQuestion({state,issues:['알레르기 성분을 알려주세요.',clarification]}).key,'issue');
+});

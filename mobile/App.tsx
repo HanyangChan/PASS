@@ -10,18 +10,21 @@ import React, {
 import { useRouter } from 'expo-router';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
-  Text,
-  TextInput,
+  type TextInput as NativeTextInput,
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -59,6 +62,7 @@ import {
 import SearchIcon from './assets/figma/search.svg';
 import FilterIcon from './assets/figma/filter.svg';
 import { colors as c, fonts as f } from './src/theme';
+import { LargeTextSwitch, Text, TextInput, useLargeText } from './src/Typography';
 import { CalendarScreen, ddayLabel, eventKindMeta } from './src/CalendarScreen';
 import { ChatTools } from './src/ChatTools';
 import { ChatPendingIndicator } from './src/ChatPendingIndicator';
@@ -67,7 +71,7 @@ import type { ChatAgentMode } from './src/chatAgentModes';
 import { AttachmentPicker } from './src/AttachmentPicker';
 import { personalizeSession, emptyPersonalization, assertSameRecipient } from './src/services/personalization';
 import { useAuth } from './src/auth/AuthProvider';
-import { Gift, rankGifts, selectGifts } from './src/catalog';
+import { categoryNames, Gift, rankingOccasionOptions, rankingRecipientOptions, rankGifts, selectGifts } from './src/catalog';
 import { giftRepository, productRepository, calendarRepository, feedbackRepository, feedbackPreference, historyRepository } from './src/services/localServices';
 import { chatTitle, HISTORY_RECOMMENDATION_LIMIT, rankingFeedback, restoreHistorySession, type FeedbackSignal, type PastChat } from './src/chatHistory';
 import { cardReason } from './src/cardReason';
@@ -79,7 +83,7 @@ import { createCloudRecords } from './src/services/cloudRecords';
 import { createSnapshotPersistence } from './src/services/snapshotPersistence';
 import { supabase } from './src/auth/client';
 import { randomUUID } from 'expo-crypto';
-import { createServerChatService, resolveChatUrl } from './src/services/serverChatService';
+import { createServerChatService, resolveChatUrl, type ServerChatAgentMode } from './src/services/serverChatService';
 import { daysUntil, upcomingWithin } from './src/services/calendarDates';
 import type { ChatSession, ChatMessage, EngineProduct, CalendarEvent, CalendarEventKind } from './src/domain';
 import {
@@ -98,6 +102,14 @@ const chatEndpoint = (() => {
 })();
 type Screen = 'home' | 'chat' | 'ranking' | 'calendar' | 'mypage';
 const conditionComparisonEnabled = false;
+const navItemHeight = 68;
+const defaultRankingFilters = {
+  recipient: '전체',
+  occasion: '전체',
+  filter: '전체',
+  sort: '인기순',
+  priceLimit: null as number | null,
+};
 const nav = [
   { key: 'home', label: '홈', Icon: Home },
   { key: 'chat', label: 'AI 추천', Icon: Sparkles },
@@ -122,22 +134,35 @@ function Button({ label, onPress }: { label: string; onPress: () => void }) {
     </Pressable>
   );
 }
+function PassBrand() {
+  return (
+    <View style={s.brand}>
+      <View style={s.brandIcon}>
+        <GiftIcon size={16} color={c.white} />
+      </View>
+      <Text style={s.logo}>PASS</Text>
+    </View>
+  );
+}
 export function AppContent({
   activeScreen,
   detailPage = false,
   resultPage = false,
-  surveyRecording = false,
+  surveyMode,
 }: {
   activeScreen?: Screen;
   detailPage?: boolean;
   resultPage?: boolean;
-  surveyRecording?: boolean;
+  surveyMode?: ServerChatAgentMode;
 }) {
   const state = useContext(PassContext);
+  const largeText = useLargeText();
   if (!state) throw new Error('PassProvider is required');
   const {
     screen: baseScreen,
     setScreen,
+    chatTabsHidden,
+    setChatTabsHidden,
     detail: selectedDetail,
     setDetail: setSelectedDetail,
     saved,
@@ -178,6 +203,10 @@ export function AppContent({
     setHeroFailed,
     recipient,
     setRecipient,
+    occasion,
+    setOccasion,
+    priceLimit,
+    setPriceLimit,
     search,
     setSearch,
     filter,
@@ -208,16 +237,56 @@ export function AppContent({
   const { user } = useAuth();
   const loggedIn = user !== null;
   const [attachments, setAttachments] = useState<string[]>([]);
-  const [priceLimit, setPriceLimit] = useState<number | null>(null);
-  const [draftFilter, setDraftFilter] = useState('전체');
-  const [draftSort, setDraftSort] = useState('인기순');
-  const [draftPrice, setDraftPrice] = useState<number | null>(null);
+  const [draftFilters, setDraftFilters] = useState(defaultRankingFilters);
   const [composerFocused, setComposerFocused] = useState(false);
   const screen = activeScreen ?? baseScreen;
   const detail = detailPage ? selectedDetail : null;
   const resultsOpen = resultPage;
   const chatRef = useRef<ScrollView>(null),
-    inputRef = useRef<TextInput>(null);
+    inputRef = useRef<NativeTextInput>(null);
+  const hideNavigation = screen === 'chat' && (composerFocused || (surveyMode ? chatPending : chatTabsHidden));
+  const [navigationHeight, setNavigationHeight] = useState(navItemHeight + 1);
+  const [navigationProgress] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    const animation = Animated.timing(navigationProgress, {
+      toValue: hideNavigation ? 0 : 1,
+      duration: 180,
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [hideNavigation, navigationProgress]);
+  useEffect(() => {
+    if (Platform.OS === 'web' || screen !== 'chat') return;
+    const listener = Keyboard.addListener('keyboardDidHide', () => inputRef.current?.blur());
+    return () => listener.remove();
+  }, [screen]);
+  const followChatEnd = useRef(true);
+  const lastChatOffset = useRef(0);
+  const chatScrollFrame = useRef<number | null>(null);
+  const scrollChatToEnd = useCallback(() => {
+    if (!chatRef.current || !followChatEnd.current || chatScrollFrame.current !== null) return;
+    chatScrollFrame.current = requestAnimationFrame(() => {
+      chatScrollFrame.current = null;
+      if (followChatEnd.current) chatRef.current?.scrollToEnd({ animated: false });
+    });
+  }, []);
+  useEffect(() => () => {
+    if (chatScrollFrame.current !== null) cancelAnimationFrame(chatScrollFrame.current);
+    chatScrollFrame.current = null;
+  }, []);
+  const followLatestChat = () => {
+    followChatEnd.current = true;
+    scrollChatToEnd();
+  };
+  const onChatScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    const offset = contentOffset.y;
+    const nearEnd = contentSize.height - layoutMeasurement.height - offset <= 40;
+    // Growth alone does not mean the user moved away from the latest message.
+    if (nearEnd || offset < lastChatOffset.current) followChatEnd.current = nearEnd;
+    lastChatOffset.current = offset;
+  };
   const close = (fallback: '/' | '/chat') =>
     router.canGoBack() ? router.back() : router.replace(fallback);
   const setDetail = (gift: Gift | null) => {
@@ -236,6 +305,7 @@ export function AppContent({
   }, [detailPage, selectedDetail, router]);
   const navigate = (next: Screen) => {
     setScreen(next);
+    setChatTabsHidden(next === 'chat');
     router.replace(
       next === 'home'
         ? '/'
@@ -249,6 +319,7 @@ export function AppContent({
     );
     setSearch('');
     setFilter('전체');
+    setOccasion('전체');
     setPriceLimit(null);
     setAllSaved(false);
     setAllRecent(false);
@@ -275,10 +346,12 @@ export function AppContent({
     chatService.toGift(product, session.state);
   const send = (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession) => {
     if (!text.trim()) return;
+    if (!surveyMode) setChatTabsHidden(true);
+    followLatestChat();
     // Clear optimistically so a slow (e.g. LLM) round trip can't let further typing
     // pile onto the just-sent text; restore it only if the send actually fails.
     if (source === 'typed') setInput('');
-    void sendChat(text, source, fresh).then(ok => {
+    void sendChat(text, source, fresh, surveyMode).then(ok => {
       if (ok) setComparisonId(null);
       else if (ok === false && source === 'typed') setInput(text);
     });
@@ -299,6 +372,8 @@ export function AppContent({
   const submitComposer = () => {
     if (chatPending || (!input.trim() && attachments.length === 0)) return;
     if (attachments.length) {
+      if (!surveyMode) setChatTabsHidden(true);
+      followLatestChat();
       setMessages(old => [...old, { role: 'user', text: `첨부: ${attachments.join(' · ')}` }, { role: 'assistant', text: '첨부를 확인했어요. 받는 분과 예산을 알려주시면 선물을 골라볼게요. 첨부 파일 내용은 분석하지 않아요.' }]);
       setAttachments([]);
     }
@@ -306,13 +381,17 @@ export function AppContent({
   };
   const onComposerKeyPress = (e: any) => {
     const ev = e.nativeEvent ?? {};
+    if (ev.key === 'Escape' && Platform.OS === 'web') {
+      inputRef.current?.blur();
+      return;
+    }
     if (ev.key !== 'Enter' || ev.shiftKey) return;
     if (ev.isComposing || ev.keyCode === 229) return; // Korean IME composition in progress
     if (Platform.OS === 'web') e.preventDefault?.(); // keep Enter from inserting a newline
     submitComposer();
   };
   const changeBudget = (a: any) => {
-    void changeChatConditions(a.patch, `예산을 ${won(a.amount)}으로 변경해줘.`, false).then(ok => { if (ok) setComparisonId(null); });
+    void changeChatConditions(a.patch, `예산을 ${won(a.amount)}으로 변경해줘.`, false, surveyMode).then(ok => { if (ok) setComparisonId(null); });
   };
   const voteButtons = (gift: Gift, rank: number, product?: EngineProduct, reason?: string) => {
     const mine = cardFeedback.find(entry => entry.giftId === gift.id && entry.kind === 'gift_preference' &&
@@ -337,7 +416,7 @@ export function AppContent({
       );
     });
   };
-  const cards = (gifts: Gift[], ranked = false, rateable = false) =>
+  const cards = (gifts: Gift[], ranked = false, rateable = false, hideDetails = false) =>
     gifts.map((g, i) => (
       <GiftCard
         key={g.id}
@@ -346,6 +425,7 @@ export function AppContent({
         saved={liked(g)}
         onSave={() => save(g)}
         onOpen={() => open(g)}
+        hideDetails={hideDetails}
         actions={rateable ? voteButtons(g, i + 1, catalogProducts.find(product => product.id === g.id)) : undefined}
       />
     ));
@@ -360,8 +440,13 @@ export function AppContent({
       ))}
     </ScrollView>
   );
-  const ranked = useMemo(() => selectGifts(catalogProducts, { recipient, search, filter, priceLimit, sort }),
-    [catalogProducts, recipient, search, filter, priceLimit, sort]);
+  const ranked = useMemo(() => selectGifts(catalogProducts, { recipient, occasion, search, filter, priceLimit, sort }),
+    [catalogProducts, recipient, occasion, search, filter, priceLimit, sort]);
+  const filterCategories = useMemo(() => [
+    '전체',
+    ...new Set(catalogProducts.map(product => categoryNames[product.category] ?? product.category)),
+  ], [catalogProducts]);
+  const hasRankingFilters = recipient !== '전체' || occasion !== '전체' || filter !== '전체' || priceLimit !== null;
   const sweetnessLabel: Record<string, string> = { unsweetened: '단맛 없음', naturally_sweet: '자연 단맛', sweet: '단맛 있음' };
   const demoValue = (field: string, text: string) => (detail?.demoFields?.includes(field) ? `${text} · 데모 값` : text);
   const info =
@@ -606,21 +691,19 @@ export function AppContent({
           <>
             {screen === 'home' ? (
               <ScrollView style={s.flex} contentContainerStyle={s.bottom}>
-                <View style={s.homeHeader}>
-                  <View style={s.brand}>
-                    <View style={s.brandIcon}>
-                      <GiftIcon size={16} color={c.white} />
-                    </View>
-                    <Text style={s.logo}>PASS</Text>
+                <View style={s.brandHeader}>
+                  <PassBrand />
+                  <View style={s.row}>
+                    <LargeTextSwitch />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={loggedIn ? '마이 페이지 열기' : '로그인하기'}
+                      onPress={() => loggedIn ? navigate('mypage') : router.push('/login')}
+                      style={s.profile}
+                    >
+                      <User size={18} color={c.muted} />
+                    </Pressable>
                   </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={loggedIn ? '마이 페이지 열기' : '로그인하기'}
-                    onPress={() => loggedIn ? navigate('mypage') : router.push('/login')}
-                    style={s.profile}
-                  >
-                    <User size={18} color={c.muted} />
-                  </Pressable>
                 </View>
                 <View style={s.greeting}>
                   <Text style={s.subtitle}>안녕하세요 👋</Text>
@@ -722,15 +805,20 @@ export function AppContent({
                     </View>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => { setDraftFilter(filter); setDraftSort(sort); setDraftPrice(priceLimit); setShowFilter(true); }}
-                      style={[s.filterButton, (filter !== '전체' || priceLimit !== null) && s.filterActive]}
+                      onPress={() => {
+                        setDraftFilters({ recipient, occasion, filter, sort, priceLimit });
+                        setShowFilter(true);
+                      }}
+                      style={[s.filterButton, hasRankingFilters && s.filterActive]}
                     >
                       <FilterIcon />
                       <Text style={s.actionText}>필터</Text>
                     </Pressable>
                   </View>
-                  {(filter !== '전체' || priceLimit !== null) && (
+                  {hasRankingFilters && (
                     <View style={s.appliedFilters}>
+                      {recipient !== '전체' && <Chip label={`${recipient} ×`} onPress={() => setRecipient('전체')} />}
+                      {occasion !== '전체' && <Chip label={`${occasion} ×`} onPress={() => setOccasion('전체')} />}
                       {filter !== '전체' && <Chip label={`${filter} ×`} onPress={() => setFilter('전체')} />}
                       {priceLimit !== null && <Chip label={`${won(priceLimit)} 이하 ×`} onPress={() => setPriceLimit(null)} />}
                     </View>
@@ -758,7 +846,7 @@ export function AppContent({
                   <View style={s.sectionHeader}>
                     <View style={s.flex}>
                       <Text style={s.sectionTitle}>{search.trim() ? '검색 결과' : recipient === '전체' ? '인기 선물' : `${recipient} 선물`}</Text>
-                      {sort === '인기순' && <Text style={s.small}>카테고리별 리뷰 수 기준</Text>}
+                      {!largeText && sort === '인기순' && <Text style={s.small}>카테고리별 리뷰 수 기준</Text>}
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -782,7 +870,13 @@ export function AppContent({
                   {!ranked.length && (
                     <View style={s.emptyCard}>
                       <Text style={s.subtitle}>검색 조건에 맞는 선물이 없어요.</Text>
-                      <Pressable accessibilityRole="button" style={s.sort} onPress={() => { setSearch(''); setRecipient('전체'); setFilter('전체'); setPriceLimit(null); }}>
+                      <Pressable accessibilityRole="button" style={s.sort} onPress={() => {
+                        setSearch('');
+                        setRecipient('전체');
+                        setOccasion('전체');
+                        setFilter('전체');
+                        setPriceLimit(null);
+                      }}>
                         <Text style={s.actionText}>검색 조건 초기화</Text>
                       </Pressable>
                     </View>
@@ -791,17 +885,12 @@ export function AppContent({
               </>
             ) : screen === 'chat' ? (
               <>
-                <View style={s.chatHeader}>
-                  <View style={s.brandIcon}>
-                    <GiftIcon size={20} color={c.white} />
-                  </View>
-                  <View style={s.flex}>
-                    <Text style={s.sectionTitle}>선물AI</Text>
-                    <Text style={s.small}>특별한 순간을 위한 선물 이야기</Text>
-                  </View>
+                <View style={s.brandHeader}>
+                  <PassBrand />
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
+                      followLatestChat();
                       resetChat();
                       setInput('');
                       setComparisonId(null);
@@ -813,7 +902,8 @@ export function AppContent({
                   </Pressable>
                 </View>
                 <ChatTools conditions={session.state} onVoice={setInput} pending={chatPending} requestError={chatError} onApply={async (patch) => {
-                  const applied = await changeChatConditions(patch, '추천 조건을 변경했어요.');
+                  followLatestChat();
+                  const applied = await changeChatConditions(patch, '추천 조건을 변경했어요.', true, surveyMode);
                   if (applied) setComparisonId(null);
                   return applied;
                 }} />
@@ -821,9 +911,10 @@ export function AppContent({
                   ref={chatRef}
                   style={s.flex}
                   contentContainerStyle={s.chat}
-                  onContentSizeChange={() =>
-                    chatRef.current?.scrollToEnd({ animated: true })
-                  }
+                  onContentSizeChange={scrollChatToEnd}
+                  onLayout={scrollChatToEnd}
+                  onScroll={onChatScroll}
+                  scrollEventThrottle={16}
                   keyboardShouldPersistTaps="handled"
                 >
                   <Text style={s.assistant}>
@@ -841,7 +932,7 @@ export function AppContent({
                   {!!restoredRecommendations?.length && (
                     <View>
                       <SectionHeader title="이전 추천 상품" />
-                      {cards(restoredRecommendations, true, true)}
+                      {cards(restoredRecommendations, true, true, largeText)}
                     </View>
                   )}
                   {restoredRecommendations === null && !question.key && result.items.length === 0 && result.status !== 'reference' && <View style={s.noMatches}>
@@ -867,8 +958,15 @@ export function AppContent({
                               <Text style={s.rankBadge}>{i + 1}순위</Text>
                               <View style={s.cardRate}>{voteButtons(g, i + 1, p, reason)}</View>
                             </View>
-                            <View style={s.chatCardBody}><Text numberOfLines={2} style={s.sectionTitle}>{g.name}</Text><Text style={s.chatCardPrice}>{won(g.price)}</Text><Text style={s.small}>{g.shippingIncluded ? '배송비 포함' : '상품값 기준'}</Text>
-                              <Text numberOfLines={2} style={s.cardReason}>{reason}</Text>
+                            <View style={s.chatCardBody}>
+                              <Text numberOfLines={2} style={s.sectionTitle}>{g.name}</Text>
+                              <Text style={s.chatCardPrice}>{won(g.price)}</Text>
+                              {!largeText && (
+                                <>
+                                  <Text style={s.small}>{g.shippingIncluded ? '배송비 포함' : '상품값 기준'}</Text>
+                                  <Text numberOfLines={2} style={s.cardReason}>{reason}</Text>
+                                </>
+                              )}
                               <Button label="자세히 보기" onPress={() => open(g)}/>
                             </View>
                           </View>;
@@ -879,6 +977,18 @@ export function AppContent({
                   {chatPending && <ChatPendingIndicator />}
                 </ScrollView>
                 <View style={s.inputArea}>
+                  {!surveyMode && hideNavigation && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="하단 메뉴 열기"
+                      onPress={() => {
+                        inputRef.current?.blur();
+                        setComposerFocused(false);
+                        setChatTabsHidden(false);
+                      }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  )}
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
@@ -893,7 +1003,7 @@ export function AppContent({
                     ))}
                   </ScrollView>
                   {attachments.length > 0 && <View style={s.attachmentRow}>{attachments.map(name => <Pressable key={name} accessibilityRole="button" accessibilityLabel={`${name} 첨부 제거`} onPress={() => setAttachments(old => old.filter(item => item !== name))} style={s.attachmentChip}><Text style={s.small}>{name} ×</Text></Pressable>)}</View>}
-                  {!surveyRecording && <AgentModeControl value={agentMode} onChange={changeAgentMode} disabled={chatPending} connected={agentConnected} />}
+                  {!surveyMode && <AgentModeControl value={agentMode} onChange={changeAgentMode} disabled={chatPending} connected={agentConnected} />}
                   <View style={s.composer}>
                     <AttachmentPicker onSelect={name => setAttachments(old => [...new Set([...old, name])])}/>
                     <View style={[s.inputShell, composerFocused && s.inputShellFocused]}>
@@ -950,6 +1060,7 @@ export function AppContent({
                       </Text>
                     </View>
                   </View>
+                  <LargeTextSwitch />
                   <Pressable accessibilityRole="button" style={s.button} onPress={() => router.push(loggedIn ? '/account' : '/login')}>
                     {!loggedIn && <LogIn size={16} color={c.white} />}
                     <Text style={s.buttonText}>{loggedIn ? '계정과 선물 기록' : '로그인하기'}</Text>
@@ -1020,26 +1131,40 @@ export function AppContent({
                 </View>
               </ScrollView>
             )}
-            <View style={s.navigation}>
-              {nav.map(({ key, label, Icon }) => (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: screen === key }}
-                  onPress={() => navigate(key)}
-                  style={s.navItem}
-                >
-                  <Icon
-                    size={20}
-                    color={screen === key ? c.primary : c.muted}
-                  />
-                  <Text style={[s.navText, screen === key && s.active]}>
-                    {label}
-                  </Text>
-                  {screen === key && <View style={s.navIndicator} />}
-                </Pressable>
-              ))}
-            </View>
+            <Animated.View
+              accessibilityElementsHidden={hideNavigation}
+              importantForAccessibility={hideNavigation ? 'no-hide-descendants' : 'auto'}
+              aria-hidden={hideNavigation || undefined}
+              style={[
+                s.navigationFrame,
+                {
+                  maxHeight: navigationProgress.interpolate({ inputRange: [0, 1], outputRange: [0, navigationHeight] }),
+                  pointerEvents: hideNavigation ? 'none' : 'auto',
+                },
+              ]}
+            >
+              <View style={s.navigation} onLayout={event => setNavigationHeight(event.nativeEvent.layout.height)}>
+                {nav.map(({ key, label, Icon }) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    tabIndex={hideNavigation ? -1 : undefined}
+                    accessibilityState={{ selected: screen === key }}
+                    onPress={() => navigate(key)}
+                    style={s.navItem}
+                  >
+                    <Icon
+                      size={20}
+                      color={screen === key ? c.primary : c.muted}
+                    />
+                    <Text style={[s.navText, screen === key && s.active]}>
+                      {label}
+                    </Text>
+                    {screen === key && <View style={s.navIndicator} />}
+                  </Pressable>
+                ))}
+              </View>
+            </Animated.View>
           </>
         )}
       </KeyboardAvoidingView>
@@ -1052,36 +1177,47 @@ export function AppContent({
         <View style={s.overlay}>
           <View style={s.sheet}>
             <View style={s.row}><Text style={[s.title,s.flex]}>필터</Text><Pressable accessibilityRole="button" accessibilityLabel="필터 닫기" onPress={() => setShowFilter(false)} style={s.iconButton}><Text style={s.sectionTitle}>×</Text></Pressable></View>
-            <ScrollView contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
-            <Text style={s.sectionTitle}>정렬</Text><View style={s.filterChoices}>{['인기순', '낮은 가격순', '높은 가격순'].map(label => <Chip key={label} label={label} selected={draftSort === label} onPress={() => setDraftSort(label)}/>)}</View>
-            <Text style={s.sectionTitle}>가격</Text><View style={s.filterChoices}>{[{ label: '전체', value: null }, { label: '3만 원 이하', value: 30000 }, { label: '5만 원 이하', value: 50000 }, { label: '10만 원 이하', value: 100000 }].map(item => <Chip key={item.label} label={item.label} selected={draftPrice === item.value} onPress={() => setDraftPrice(item.value)}/>)}</View>
-            <Text style={s.sectionTitle}>상품군</Text>
-            <View>
-              <View style={s.filterChoices}>
-                {[
-                  '전체',
-                  ...new Set(
-                    Object.values(rankingByRecipient)
-                      .flat()
-                      .map((g) => g.category),
-                  ),
-                ].map((label) => (
-                  <Chip
-                    key={label}
-                    label={label}
-                    selected={draftFilter === label}
-                    onPress={() => setDraftFilter(label)}
-                  />
-                ))}
+            <ScrollView style={s.filterScroll} contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
+              {([
+                { title: '받는 분', key: 'recipient', options: rankingRecipientOptions },
+                { title: '선물 상황', key: 'occasion', options: rankingOccasionOptions },
+                { title: '정렬', key: 'sort', options: ['인기순', '낮은 가격순', '높은 가격순'] },
+                { title: '상품군', key: 'filter', options: filterCategories },
+              ] as const).map(({ title, key, options }) => (
+                <View key={key} style={s.filterGroup}>
+                  <Text accessibilityRole="header" style={s.sectionTitle}>{title}</Text>
+                  <View style={s.filterChoices}>
+                    {options.map(label => (
+                      <Chip key={label} label={label} selected={draftFilters[key] === label}
+                        onPress={() => setDraftFilters(current => ({ ...current, [key]: label }))} />
+                    ))}
+                  </View>
+                </View>
+              ))}
+              <View style={s.filterGroup}>
+                <Text accessibilityRole="header" style={s.sectionTitle}>가격</Text>
+                <View style={s.filterChoices}>
+                  {[null, 30000, 50000, 100000].map(value => (
+                    <Chip key={String(value)} label={value === null ? '전체' : `${value / 10000}만 원 이하`}
+                      selected={draftFilters.priceLimit === value}
+                      onPress={() => setDraftFilters(current => ({ ...current, priceLimit: value }))} />
+                  ))}
+                </View>
               </View>
-            </View>
             </ScrollView>
             <View style={s.row}>
-              <Pressable accessibilityRole="button" style={s.filterReset} onPress={() => { setDraftFilter('전체'); setDraftPrice(null); setDraftSort('인기순'); }}>
+              <Pressable accessibilityRole="button" style={s.filterReset} onPress={() => setDraftFilters(defaultRankingFilters)}>
                 <Text style={s.actionText}>초기화</Text>
               </Pressable>
               <View style={s.flex}>
-                <Button label="필터 적용" onPress={() => { setFilter(draftFilter); setSort(draftSort); setPriceLimit(draftPrice); setShowFilter(false); }} />
+                <Button label="필터 적용" onPress={() => {
+                  setRecipient(draftFilters.recipient);
+                  setOccasion(draftFilters.occasion);
+                  setFilter(draftFilters.filter);
+                  setSort(draftFilters.sort);
+                  setPriceLimit(draftFilters.priceLimit);
+                  setShowFilter(false);
+                }} />
               </View>
             </View>
           </View>
@@ -1134,6 +1270,7 @@ function usePassState() {
   const [conditionMigrationNotice, setConditionMigrationNotice] = useState('');
   const [syncFailed, setSyncFailed] = useState(false);
   const [saveAttempt, setSaveAttempt] = useState(0);
+  const [chatTabsHidden, setChatTabsHidden] = useState(false);
   const [screen, setScreen] = useState<Screen>('home'),
     [detail, setDetail] = useState<Gift | null>(null),
     [saved, setSaved] = useState<Gift[]>([]),
@@ -1144,6 +1281,8 @@ function usePassState() {
     [notice, setNotice] = useState(''),
     [heroFailed, setHeroFailed] = useState(false);
   const [recipient, setRecipient] = useState('전체'),
+    [occasion, setOccasion] = useState('전체'),
+    [priceLimit, setPriceLimit] = useState<number | null>(null),
     [search, setSearch] = useState(''),
     [filter, setFilter] = useState('전체'),
     [showFilter, setShowFilter] = useState(false),
@@ -1155,7 +1294,7 @@ function usePassState() {
     [allSaved, setAllSaved] = useState(false),
     [allRecent, setAllRecent] = useState(false);
   const serverChat = useMemo(() => owner && supabase && chatEndpoint ? createServerChatService(chatEndpoint, supabase.auth, owner, fetch, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current) : null, [owner]);
-  const [recommendation, setRecommendation] = useState<{ key: string; view: ReturnType<typeof chatService.view>; agentMode: ChatAgentMode; mode: string } | null>(null);
+  const [recommendation, setRecommendation] = useState<{ key: string; view: ReturnType<typeof chatService.view>; agentMode: ServerChatAgentMode; mode: string } | null>(null);
   const [chatPending, setChatPending] = useState(false);
   const [agentMode, setAgentMode] = useState<ChatAgentMode>('a-router');
   const [chatError, setChatError] = useState(chatConfigurationError);
@@ -1168,7 +1307,7 @@ function usePassState() {
     setChatError('');
   }, []);
   useEffect(() => () => { chatFlight.current.revision++; chatFlight.current.controller?.abort(); }, []);
-  const runChat = async (operation: 'turn' | 'conditions' | 'view', text: string, patch?: Parameters<typeof chatService.updateConditions>[1], clearIssues = true, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession) => {
+  const runChat = async (operation: 'turn' | 'conditions' | 'view', text: string, patch?: Parameters<typeof chatService.updateConditions>[1], clearIssues = true, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, requestMode: ServerChatAgentMode = agentMode) => {
     if (!ready || chatFlight.current.controller) return false;
     if (owner && chatConfigurationError) { setChatError(chatConfigurationError); return false; }
     const controller = new AbortController();
@@ -1184,9 +1323,9 @@ function usePassState() {
           : baseSession;
       const requestPatch = patch?.recipients ? { ...patch, recipients: requestSession.state.recipients } : patch;
       const turn = serverChat
-        ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, agentMode)
-          : operation === 'conditions' ? await serverChat.updateConditions(requestSession, requestPatch!, clearIssues, controller.signal, agentMode)
-          : await serverChat.view(baseSession, controller.signal, agentMode)
+        ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, requestMode)
+          : operation === 'conditions' ? await serverChat.updateConditions(requestSession, requestPatch!, clearIssues, controller.signal, requestMode)
+          : await serverChat.view(baseSession, controller.signal, requestMode)
         : operation === 'turn' ? await chatService.send(requestSession, text, baseMessages) : chatService.updateConditions(requestSession, requestPatch ?? {}, clearIssues);
       assertSameRecipient(requestSession, turn.session);
       // A newer revision (new chat / another send) superseded this one; drop the result without
@@ -1203,7 +1342,7 @@ function usePassState() {
         setSession(turn.session);
         setMessages(old => [...old, { role: 'user', text: text.trim() }, { role: 'assistant', text: turn.message }]);
       }
-      if ('view' in turn) setRecommendation({ key: JSON.stringify(turn.session), view: turn.view, agentMode, mode: turn.mode });
+      if ('view' in turn) setRecommendation({ key: JSON.stringify(turn.session), view: turn.view, agentMode: requestMode, mode: turn.mode });
       return true;
     } catch (error) {
       if (chatFlight.current.revision !== revision) return null;
@@ -1417,6 +1556,8 @@ function usePassState() {
   return {
     screen,
     setScreen,
+    chatTabsHidden,
+    setChatTabsHidden,
     detail,
     setDetail,
     saved,
@@ -1441,8 +1582,8 @@ function usePassState() {
     changeAgentMode,
     agentConnected: Boolean(serverChat),
     chatError,
-    sendChat: (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession) => runChat('turn', text, undefined, true, source, fresh),
-    changeChatConditions: (patch: Parameters<typeof chatService.updateConditions>[1], text: string, clearIssues = true) => runChat('conditions', text, patch, clearIssues),
+    sendChat: (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, mode?: ServerChatAgentMode) => runChat('turn', text, undefined, true, source, fresh, mode),
+    changeChatConditions: (patch: Parameters<typeof chatService.updateConditions>[1], text: string, clearIssues = true, mode?: ServerChatAgentMode) => runChat('conditions', text, patch, clearIssues, 'typed', undefined, mode),
     resetChat,
     cardFeedback,
     rateCard,
@@ -1475,6 +1616,10 @@ function usePassState() {
     setHeroFailed,
     recipient,
     setRecipient,
+    occasion,
+    setOccasion,
+    priceLimit,
+    setPriceLimit,
     search,
     setSearch,
     filter,
@@ -1602,7 +1747,8 @@ const s = StyleSheet.create({
   sourceLink: { color: c.primary, fontFamily: f.medium, fontSize: 14, paddingVertical: 8 },
   catalogBanner: { backgroundColor: '#FEF2F2', paddingVertical: 8, paddingHorizontal: 16 },
   catalogBannerText: { color: '#B91C1C', fontFamily: f.medium, fontSize: 13, textAlign: 'center' },
-  homeHeader: {
+  brandHeader: {
+    ...(Platform.OS === 'web' ? { userSelect: 'none' } : {}),
     paddingHorizontal: 20,
     paddingTop: 20,
     paddingBottom: 16,
@@ -1612,6 +1758,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandIcon: {
@@ -1729,7 +1876,9 @@ const s = StyleSheet.create({
   filterActive: { backgroundColor: c.tint, borderColor: c.primary },
   appliedFilters: { flexWrap: 'wrap', flexDirection: 'row', gap: 6, marginHorizontal: 16, marginBottom: 10 },
   emptyCard: { backgroundColor: c.white, borderWidth: 1, borderColor: c.border, borderRadius: 16, alignItems: 'center', padding: 14, marginHorizontal: 16 },
+  navigationFrame: { overflow: 'hidden', flexShrink: 0 },
   navigation: {
+    flexShrink: 0,
     flexDirection: 'row',
     backgroundColor: c.white,
     borderTopWidth: 1,
@@ -1737,7 +1886,7 @@ const s = StyleSheet.create({
   },
   navItem: {
     flex: 1,
-    minHeight: 68,
+    minHeight: navItemHeight,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1752,17 +1901,6 @@ const s = StyleSheet.create({
     height: 2,
     backgroundColor: c.primary,
     borderRadius: 2,
-  },
-  chatHeader: {
-    ...(Platform.OS === 'web' ? { userSelect: 'none' } : {}),
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    backgroundColor: c.white,
-    borderBottomWidth: 1,
-    borderColor: c.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
   },
   chat: { paddingVertical: 16, gap: 16 },
   assistant: {
@@ -1806,6 +1944,7 @@ const s = StyleSheet.create({
     ...(Platform.OS === 'web' ? { userSelect: 'none' } : {}),
   },
   composer: {
+    pointerEvents: 'box-none',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
@@ -1951,5 +2090,6 @@ const s = StyleSheet.create({
     gap: 16,
   },
   filterChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  filterScroll: { maxHeight: 320 },
+  filterGroup: { gap: 8 },
+  filterScroll: { flexGrow: 0, minHeight: 0 },
 });

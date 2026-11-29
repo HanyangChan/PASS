@@ -2,7 +2,7 @@
 import { createAgent } from '../baseline/agents/a-router/index.mjs';
 import { createSession } from '../baseline/src/index.mjs';
 import { runTurn as coreTurn } from '../baseline/src/index.mjs';
-import { engineState, publicState, finishSingle } from '../lib/single-gift.mjs';
+import { engineState, publicState, finishSingle, singleQuestion } from '../lib/single-gift.mjs';
 import { APP_RANKING } from '../lib/engine.mjs';
 import { validateState } from '../lib/llm.mjs';
 import { createSubagentInterpreter } from '../baseline/agents/a-router/subagents/interpreter.mjs';
@@ -35,7 +35,10 @@ export async function prototypeRouterTurn(input, products, {extract, apiKey, mod
     return {patch:changedPatch(stateBefore,turn.session.state),questions:turn.session.issues,unresolved:turn.session.issues.length>0};
   } : undefined;
   const agent=createAgent({interpret,singleGift:true,ranking});
-  const request={expectedVersion:0,...(input.operation==='turn'?{kind:'message',text:input.text}:input.operation==='conditions'?{kind:'patch',patch:input.routerPatch??input.patch}:{kind:'view'})};
+  const budgetAcknowledged = input.operation==='turn' &&
+    /^(?:ㅇㅇ|응|네|예|좋아(?:요)?|알겠(?:어|어요|습니다))[.!]*$/.test(input.text.trim()) &&
+    singleQuestion({state:before,issues:input.issues}).key==='amount';
+  const request={expectedVersion:0,...(input.operation==='turn'&&!budgetAcknowledged?{kind:'message',text:input.text}:input.operation==='conditions'?{kind:'patch',patch:input.routerPatch??input.patch}:{kind:'view'})};
   const output=await agent.runTurn({session,request,products:catalog,pendingQuestion:input.issues[0]??'',history:input.history??[],signal});
   if (output.routing.route==='llm_error') throw new RouterInterpretationError(output.routing);
   // The prototype does not support multi-gift output or changing its budget scope.

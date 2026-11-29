@@ -7,7 +7,7 @@ export type EngineProduct = {
   price_krw: number; shipping_fee_per_set_krw: number; stock_sets: number; arrival_date: string;
   packaging: string; sweetness: string; brand: string | null; allergens_declared: string[];
   allergen_information_complete: boolean; ingredients?: string[]; image?: string; link?: string;
-  rating?: number; rating_count?: number; demo_fields?: string[];
+  rating?: number; rating_count?: number; demo_fields?: string[]; occasions?: string[];
 };
 export type Gift = {
   id: string;

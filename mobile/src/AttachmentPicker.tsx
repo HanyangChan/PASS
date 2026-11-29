@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Paperclip, Camera, Image as ImageIcon, FileText, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';

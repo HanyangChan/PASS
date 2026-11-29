@@ -5,7 +5,7 @@ import type { ChatAgentMode } from '../chatAgentModes';
 import type { AgentPayload } from '../AgentPanel';
 import type { recipientCalendar } from './personalization';
 import type { FeedbackSignal } from '../chatHistory.ts';
-type ServerChatAgentMode = ChatAgentMode | 'langgraph-advisors';
+export type ServerChatAgentMode = ChatAgentMode | 'langgraph-advisors';
 type AdvisorContext = { disabled: string[]; calendar: ReturnType<typeof recipientCalendar> };
 type View = ReturnType<ReturnType<typeof createLocalChatService>['view']>;
 type Auth = { getSession(): Promise<{ data: { session: { access_token: string; user: { id: string } } | null }; error: unknown }> };

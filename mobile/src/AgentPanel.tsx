@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Text } from './Typography';
 import { CATEGORY_NAMES } from '../../lib/catalog.mjs';
 import { colors as c } from './theme';
 

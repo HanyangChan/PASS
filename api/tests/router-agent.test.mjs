@@ -141,3 +141,14 @@ test('single-gift budget buttons send plain amounts and advance to the shipping 
   assert.equal(selected.data.view.question.key,'shipping');
  }
 });
+
+test('a short acknowledgment keeps the budget question and chips available without calling the model',async()=>{
+ const session={state:{...singleInitial(),recipients:['부모님'],occasion:'명절'},issues:[]};
+ const reply=await send(body({session,text:'ㅇㅇ',history:[{role:'assistant',text:'얼마까지 쓰고 싶으세요?'}]}));
+ assert.equal(reply.status,200);
+ assert.equal(reply.data.routing.llmCalls,0);
+ assert.deepEqual(reply.data.view.question.choices,['5만 원','10만 원','20만 원']);
+ const selected=await send(body({session:reply.data.session,text:'10만 원',source:'quick_reply'}));
+ assert.equal(selected.data.session.state.budget.amount_krw,100000);
+ assert.equal(selected.data.view.question.key,'shipping');
+});

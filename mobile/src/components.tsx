@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './Typography';
 import { Star, ChevronRight } from 'lucide-react-native';
 import CheckIcon from '../assets/figma/check.svg';
 import HeartIcon from '../assets/figma/heart.svg';
@@ -60,6 +61,7 @@ export function GiftCard({
   onSave,
   onOpen,
   actions,
+  hideDetails = false,
 }: {
   gift: Gift;
   rank?: number;
@@ -67,6 +69,7 @@ export function GiftCard({
   onSave: () => void;
   onOpen: () => void;
   actions?: React.ReactNode;
+  hideDetails?: boolean;
 }) {
   return (
     <View style={s.card}>
@@ -84,14 +87,14 @@ export function GiftCard({
         </View>
         <Text style={s.name}>{gift.name}</Text>
         <Text style={s.price}>{won(gift.price)}</Text>
-        {gift.source === 'engine' && (
-          <Text style={s.small}>
-            {gift.shippingIncluded ? '배송비 포함' : '상품 금액'}
+        {!hideDetails && gift.source === 'engine' && gift.shippingIncluded && (
+          <Text style={s.small}>배송비 포함</Text>
+        )}
+        {!hideDetails && (
+          <Text numberOfLines={2} style={s.description}>
+            {gift.description}
           </Text>
         )}
-        <Text numberOfLines={2} style={s.description}>
-          {gift.description}
-        </Text>
       </Pressable>
       <View>
         <Pressable
