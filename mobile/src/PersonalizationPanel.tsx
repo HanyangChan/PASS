@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View, StyleSheet } from 'react-native';
+import { Pressable, View, StyleSheet } from 'react-native';
+import { Text } from './Typography';
 import type { Conditions, Gift } from './domain';
 import type { usePersonalization } from './usePersonalization';
 import { rememberConditions } from './services/personalization';

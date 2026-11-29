@@ -1,4 +1,5 @@
-import { CATEGORY_NAMES, RECIPIENT_CATEGORIES } from '../../lib/catalog.mjs';
+import { CATEGORY_NAMES, RECIPIENT_CATEGORIES, recipientCategories as categoriesForRecipient } from '../../lib/catalog.mjs';
+import { tagsForOccasion } from '../../lib/occasions.mjs';
 import { categoryIconIds, type EngineProduct, type Gift } from './domain.ts';
 export type { Gift } from './domain.ts';
 export const categoryNames: Record<string, string> = CATEGORY_NAMES;
@@ -21,6 +22,23 @@ export function giftFromProduct(p: EngineProduct): Gift {
   };
 }
 const recipientCategories: Record<string, string[] | null> = { 전체: null, ...RECIPIENT_CATEGORIES };
+export const rankingRecipientOptions = [...Object.keys(recipientCategories), '연인', '아이'];
+
+// Category matches cover untagged catalog items and occasions without a dedicated tag.
+const occasionCategories: Record<string, readonly string[]> = {
+  생일: ['snack', 'beauty', 'jewelry', 'accessory', 'audio', 'toy', 'flower', 'coffee_tea', 'bag', 'watch'],
+  명절: ['food', 'health', 'coffee_tea', 'kitchen', 'snack'],
+  집들이: ['kitchen', 'decor', 'personal_care', 'coffee_tea', 'flower'],
+  결혼: ['kitchen', 'decor', 'personal_care', 'jewelry', 'flower'],
+  기념일: ['jewelry', 'watch', 'bag', 'accessory', 'beauty', 'flower', 'decor'],
+  졸업: ['stationery', 'digital', 'audio', 'bag', 'watch', 'flower'],
+  감사: ['coffee_tea', 'snack', 'food', 'flower', 'decor', 'health'],
+  취업: ['stationery', 'watch', 'bag', 'accessory', 'digital', 'coffee_tea'],
+  합격: ['snack', 'stationery', 'coffee_tea', 'flower', 'digital'],
+  출산: ['toy', 'decor', 'personal_care', 'food'],
+  병문안: ['food', 'coffee_tea', 'health'],
+};
+export const rankingOccasionOptions = ['전체', ...Object.keys(occasionCategories)];
 // Review counts differ by orders of magnitude across categories (earphones dwarf tea),
 // so each tab alternates categories, each ordered by its own review count.
 function interleave(sorted: EngineProduct[], cats: string[] | null, limit = 100) {
@@ -43,11 +61,16 @@ export function rankGifts(products: EngineProduct[]): Record<string, Gift[]> {
 
 
 // Search and filters apply to the full catalog before the display limit.
-export function selectGifts(products: EngineProduct[], { recipient = '전체', search = '', filter = '전체', priceLimit = null, sort = '인기순' }: { recipient?: string; search?: string; filter?: string; priceLimit?: number | null; sort?: string } = {}): Gift[] {
-  const cats = recipientCategories[recipient] ?? null;
+export function selectGifts(products: EngineProduct[], { recipient = '전체', occasion = '전체', search = '', filter = '전체', priceLimit = null, sort = '인기순' }: { recipient?: string; occasion?: string; search?: string; filter?: string; priceLimit?: number | null; sort?: string } = {}): Gift[] {
+  const suited = categoriesForRecipient([recipient], { profiles: true });
+  const occasionFallback = Object.hasOwn(occasionCategories, occasion) ? occasionCategories[occasion] : undefined;
+  const occasionTags: string[] = tagsForOccasion(occasion);
   const query = search.trim().toLowerCase();
   const matching = products.filter(p =>
-    (!cats || cats.includes(p.category)) &&
+    (suited.size === 0 || suited.has(p.category)) &&
+    (!occasionFallback || (occasionTags.length && p.occasions?.length
+      ? occasionTags.some(tag => p.occasions?.includes(tag))
+      : occasionFallback.includes(p.category))) &&
     (filter === '전체' || (categoryNames[p.category] ?? p.category) === filter) &&
     (priceLimit === null || p.price_krw <= priceLimit) &&
     [p.name, p.name_en ?? '', p.brand ?? ''].some(value => value.toLowerCase().includes(query)),

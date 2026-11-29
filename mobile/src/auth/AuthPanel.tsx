@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../Typography';
 import { useRouter } from 'expo-router';
 import { useAuth } from './AuthProvider';
 import { authErrorMessage } from '../services/authService';

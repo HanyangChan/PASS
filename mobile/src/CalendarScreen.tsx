@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './Typography';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react-native';
 import { Chip } from './components';
 import { calendarEventKinds, type CalendarEvent, type CalendarEventKind } from './domain';
@@ -222,7 +223,6 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
           </View>
         </View>
       )}
-      <Text style={s.caption}>일정 7일 전부터 홈에서 알려드려요.</Text>
 
       <Modal visible={showForm} transparent animationType="fade" onRequestClose={() => setShowForm(false)}>
         <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>

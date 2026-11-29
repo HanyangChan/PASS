@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, StyleSheet, View } from 'react-native';
+import { Text } from './Typography';
 import { colors as c, fonts as f } from './theme';
 
 export function ChatPendingIndicator() {

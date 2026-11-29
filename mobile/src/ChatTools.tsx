@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, Text as InlineText } from 'react-native';
+import { Text, TextInput } from './Typography';
 import { Mic, Square, X, Gift, ChevronDown, ChevronUp, Plus } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent, type ExpoSpeechRecognitionErrorCode } from 'expo-speech-recognition';
@@ -196,7 +197,7 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
           ['선호', conditions.preferences.map(toLabel).join(' · ') || '미정'],
           ['배송비', conditions.budget.shipping_included === null ? '미정' : conditions.budget.shipping_included ? '포함' : '별도'],
         ].map(([label, value]) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={`${label} ${value} 수정`} onPress={openConditions} style={[s.summaryChip, label === '배송비' && conditions.budget.shipping_included === true && s.shippingChip]}>
-          <Text style={s.note}>{label} <Text style={s.summaryValue}>{value}</Text></Text>
+          <Text style={s.note}>{label} <InlineText style={s.summaryValue}>{value}</InlineText></Text>
         </Pressable>)}
         <Pressable accessibilityRole="button" accessibilityLabel="조건 추가 및 전체 확인" onPress={openConditions} style={s.addChip}><Plus size={16} color={c.muted}/><Text style={s.note}>조건 추가</Text></Pressable>
       </View>}

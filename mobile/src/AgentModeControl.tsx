@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './Typography';
 import { chatAgentModes, type ChatAgentMode } from './chatAgentModes';
 import { colors as c, fonts as f } from './theme';
 
