@@ -78,3 +78,69 @@ test('catalog columns are public for active products only and stay read-only for
   await assert.rejects(db.exec("update public.products set packaging='fancy' where id='visible'"));
   await assert.rejects(db.exec("update public.products set image_url='http://insecure' where id='visible'"));
 });
+
+const recipientMigration = readFileSync(new URL('../migrations/202612010001_recipient_memory.sql', import.meta.url), 'utf8');
+
+async function memorySetup(t) {
+  const db = await setup(t);
+  await db.exec(recipientMigration);
+  await asUser(db, alice);
+  const { rows: [{ id }] } = await db.query("insert into public.person(user_id,name,relation) values ($1,'어머니','부모님') returning id", [alice]);
+  return { db, person: id };
+}
+
+const insertMemory = (db, owner, person, kind = 'preference', source = 'stated_by_giver', alpha = 3, beta = 2, polarity = 1) =>
+  db.query("insert into public.memory_fact(user_id,person_id,kind,value,source_type,alpha,beta,polarity) values ($1,$2,$3,'category:flower',$4,$5,$6,$7) returning id", [owner, person, kind, source, alpha, beta, polarity]);
+const insertGift = (db, owner, person, outcome = 'unknown') =>
+  db.query("insert into public.gift_event(user_id,person_id,product_id,snapshot,given_on,outcome) values ($1,$2,'gift','{}','2026-12-01',$3)", [owner, person, outcome]);
+
+test('people, facts and gift events are isolated by owner and inaccessible to guests', async t => {
+  const { db, person } = await memorySetup(t);
+  await insertMemory(db, alice, person);
+  await insertGift(db, alice, person);
+  const tables = [['person', 'name'], ['memory_fact', 'value'], ['gift_event', 'occasion']];
+  for (const [table] of tables) assert.equal((await db.query(`select id from public.${table}`)).rows.length, 1);
+  await asUser(db, bob);
+  for (const [table, field] of tables) {
+    assert.equal((await db.query(`select id from public.${table}`)).rows.length, 0);
+    assert.equal((await db.query(`update public.${table} set ${field}='바뀜' returning id`)).rows.length, 0);
+    assert.equal((await db.query(`delete from public.${table} returning id`)).rows.length, 0);
+  }
+  await assert.rejects(insertMemory(db, alice, person), /row-level security/);
+  await assert.rejects(db.query("insert into public.memory_fact(user_id,person_id,kind,value,source_type,alpha,beta,polarity) values ($1,$2,'preference','category:food','stated_by_giver',3,2,1)", [bob, person]), /foreign key/);
+  await assert.rejects(insertGift(db, bob, person), /foreign key/);
+  await db.exec('reset role; set role anon;');
+  for (const [table] of tables) await assert.rejects(db.query(`select id from public.${table}`), /permission denied/);
+});
+
+test('recipient facts enforce valid evidence and one active fact per value', async t => {
+  const { db, person } = await memorySetup(t);
+  await assert.rejects(db.query("insert into public.person(user_id,name,relation) values ($1,'친구','bad')", [alice]), /check constraint/);
+  await assert.rejects(insertMemory(db, alice, person, 'bad'), /check constraint/);
+  await assert.rejects(insertMemory(db, alice, person, 'preference', 'bad'), /check constraint/);
+  await assert.rejects(insertMemory(db, alice, person, 'preference', 'stated_by_giver', 0), /check constraint/);
+  await assert.rejects(insertMemory(db, alice, person, 'preference', 'stated_by_giver', 3, 0), /check constraint/);
+  await assert.rejects(insertMemory(db, alice, person, 'preference', 'stated_by_giver', 3, 2, 0), /check constraint/);
+  await assert.rejects(insertGift(db, alice, person, 'bad'), /check constraint/);
+  await insertMemory(db, alice, person);
+  await assert.rejects(insertMemory(db, alice, person), /duplicate key/);
+  await db.query('update public.memory_fact set valid_to=now() where person_id=$1', [person]);
+  await insertMemory(db, alice, person);
+  assert.equal((await db.query('select id from public.memory_fact')).rows.length, 2);
+});
+
+test('superseding facts preserve history and deleting people removes their facts and gift events', async t => {
+  const { db, person } = await memorySetup(t);
+  const { rows: [{ id: old }] } = await insertMemory(db, alice, person);
+  const replacement = '00000000-0000-4000-8000-000000000004';
+  await db.transaction(async tx => {
+    await tx.query('update public.memory_fact set valid_to=now(), superseded_by=$1 where id=$2', [replacement, old]);
+    await tx.query("insert into public.memory_fact(id,user_id,person_id,kind,value,source_type,alpha,beta,polarity) values ($1,$2,$3,'preference','category:flower','stated_by_giver',3,2,-1)", [replacement, alice, person]);
+  });
+  assert.deepEqual((await db.query('select superseded_by from public.memory_fact where id=$1', [old])).rows, [{ superseded_by: replacement }]);
+  await db.query('delete from public.memory_fact where id=$1', [replacement]);
+  assert.deepEqual((await db.query('select superseded_by from public.memory_fact where id=$1', [old])).rows, [{ superseded_by: null }]);
+  await insertGift(db, alice, person);
+  await db.query('delete from public.person where id=$1', [person]);
+  for (const table of ['memory_fact', 'gift_event']) assert.equal((await db.query(`select id from public.${table}`)).rows.length, 0);
+});
