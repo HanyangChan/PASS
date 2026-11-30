@@ -244,7 +244,8 @@ export function AppContent({
   const resultsOpen = resultPage;
   const chatRef = useRef<ScrollView>(null),
     inputRef = useRef<NativeTextInput>(null);
-  const hideNavigation = screen === 'chat' && (composerFocused || (surveyMode ? chatPending : chatTabsHidden));
+  // Keep the bottom menu in chat; only the survey hides it while a reply is pending.
+  const hideNavigation = screen === 'chat' && surveyMode && chatPending;
   const [navigationHeight, setNavigationHeight] = useState(navItemHeight + 1);
   const [navigationProgress] = useState(() => new Animated.Value(1));
   useEffect(() => {
