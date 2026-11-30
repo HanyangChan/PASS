@@ -1,0 +1,4 @@
+# These fixtures are read as LF text and verified against recorded byte hashes.
+/baseline/agents/b-pipeline/data/products-amazon.json text eol=lf
+/baseline/agents/b-pipeline/proto/** text=auto eol=lf
+/baseline/agents/b-pipeline/app/** text=auto eol=lf

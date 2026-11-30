@@ -15,7 +15,7 @@ const api = createApi({ catalog: async () => peers, fetcher: async url => {
 const ask = body => api.fetch(new Request('https://test/api/chat', { method: 'POST', headers: { Authorization: 'Bearer synthetic.jwt', 'Content-Type': 'application/json' }, body: JSON.stringify({ operation: 'view', session: session(), history: [], ...body }) }), env);
 const top = data => data.view.result.items.map(i => i.id);
 
-for (const agentMode of [undefined, 'a-router', 'langgraph-advisors', 'full-chat', 'full-chat-feedback-2']) {
+for (const agentMode of [undefined, 'a-router', 'full-chat', 'full-chat-feedback-2']) {
   test(`contextual product feedback changes only equal candidates (${agentMode ?? 'default'})`, async () => {
     const plain = await (await ask({ agentMode })).json();
     const first = top(plain)[0];
@@ -49,7 +49,7 @@ test('same-turn recipient and budget edits reselect feedback against the updated
 });
 
 test('every app mode reports missing requested bouquets instead of returning tea or a success claim', async () => {
-  for(const agentMode of ['a-router','langgraph-advisors','full-chat','full-chat-feedback-2']) {
+  for(const agentMode of ['a-router','full-chat','full-chat-feedback-2']) {
     const response=await ask({agentMode,operation:'conditions',patch:{preferences:['category:flower','type:bouquet']}});
     const data=await response.json();
     assert.equal(response.status,200,agentMode);

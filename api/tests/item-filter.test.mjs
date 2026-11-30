@@ -45,19 +45,18 @@ test('an unknown carried item is ignored without failing the request', async () 
   assert.equal(data.itemFilter, null);
 });
 
-for (const agent of ['a-router', 'langgraph-advisors', 'legacy']) {
+for (const agent of ['a-router', 'legacy']) {
   test(`${agent}: a named item narrows the recommendations and is carried in the session`, async () => {
     const env = { ...base, CHAT_AGENT: agent, ITEM_FILTER: 'on' };
-    const body = agent === 'langgraph-advisors' ? { agentMode: agent, agents: {} } : {};
-    const first = await send(api(), env, body);
+    const first = await send(api(), env, {});
     assert.equal(first.status, 200, JSON.stringify(first.data).slice(0, 200));
     assert.equal(first.data.itemFilter?.term, '카네이션');
     assert.equal(first.data.session.item_filter, '카네이션');
     assert.ok(first.data.view.result.items.length && first.data.view.result.items.every(p => isCarnation(p.id)));
     // A follow-up with no item keeps it; switching items follows the latest mention.
-    const kept = await send(api(), env, { ...body, text: '배송비 포함', session: first.data.session });
+    const kept = await send(api(), env, { text: '배송비 포함', session: first.data.session });
     assert.equal(kept.data.session.item_filter, '카네이션');
-    const switched = await send(api(), env, { ...body, text: '카네이션 말고 장미로', session: first.data.session });
+    const switched = await send(api(), env, { text: '카네이션 말고 장미로', session: first.data.session });
     assert.equal(switched.data.session.item_filter, '장미');
     assert.ok(switched.data.view.result.items.length && switched.data.view.result.items.every(p => isItem(p.id, '장미')));
   });

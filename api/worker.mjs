@@ -11,11 +11,10 @@ import { prototypeRouterTurn, RouterInterpretationError } from './router-agent.m
 import { prototypeFullChatTurn, FullChatError } from './full-chat-agent.mjs';
 import { createAgent as createFeedbackAgent } from '../baseline/agents/full-chat-feedback/index.mjs';
 import { resolveLlm } from '../lib/llm-provider.mjs';
-import { LANGGRAPH_AGENT, prototypeLangGraphTurn, readAdvisorContext } from './langgraph-agent.mjs';
 import { parseConditions } from '../baseline/agents/a-router/parser.mjs';
 import { validProductFeedback } from '../lib/feedback.mjs';
 
-const selectableAgents = ['a-router', LANGGRAPH_AGENT, 'full-chat', 'full-chat-feedback-2'];
+const selectableAgents = ['a-router', 'full-chat', 'full-chat-feedback-2'];
 
 class ApiError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 async function readJson(request) {
@@ -134,8 +133,8 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         try { llm = resolveLlm(env, {extract,fetcher}); } catch { return json({ok:false,code:'configuration'},503); }
         const fullChat=['full-chat','full-chat-feedback-1','full-chat-feedback-2'].includes(env.CHAT_AGENT);
         if(fullChat && (llm.provider!=='openai-compatible'||!llm.options.apiKey)) return json({ok:false,agent:'full-chat',code:'configuration'},503);
-        const availableAgents=llm.provider==='openai-compatible'&&llm.options.apiKey ? selectableAgents : ['a-router', LANGGRAPH_AGENT];
-        return json({ agent: env.CHAT_AGENT || 'legacy', llmMode: fullChat?env.CHAT_AGENT==='full-chat'?'agent-loop':'feedback-loop':env.CHAT_AGENT === LANGGRAPH_AGENT ? 'attribution-graph' : env.A_ROUTER_LLM_MODE || 'single', ok: count !== null, provider: llm.options.apiKey ? llm.provider : 'rules', model: llm.options.model, availableAgents, catalog: catalogLabel(env), products: count ?? 0, ...(flowerAdvice ? { flowerSeasons: true } : {}) },count===null?503:200);
+        const availableAgents=llm.provider==='openai-compatible'&&llm.options.apiKey ? selectableAgents : ['a-router'];
+        return json({ agent: env.CHAT_AGENT || 'legacy', llmMode: fullChat?env.CHAT_AGENT==='full-chat'?'agent-loop':'feedback-loop':env.A_ROUTER_LLM_MODE || 'single', ok: count !== null, provider: llm.options.apiKey ? llm.provider : 'rules', model: llm.options.model, availableAgents, catalog: catalogLabel(env), products: count ?? 0, ...(flowerAdvice ? { flowerSeasons: true } : {}) },count===null?503:200);
       }
       if (path !== '/api/chat') return json({ error: 'API 경로를 확인해주세요.', code: 'not_found' }, 404);
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -172,11 +171,6 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         const carriedItem = raw?.session && Object.hasOwn(raw.session, 'item_filter') ? raw.session.item_filter : undefined;
         if (carriedItem !== undefined) { const { item_filter, ...rest } = raw.session; raw.session = rest; }
         const input = inputOf(raw, shoppingText);
-        let advisorContext;
-        if (chatAgent === LANGGRAPH_AGENT) {
-          try { advisorContext = readAdvisorContext(raw.agents); }
-          catch { throw new ApiError(400, 'invalid_request', '자문에 사용할 조건을 확인해주세요.'); }
-        }
         const flowerTurn = input.operation === 'turn' ? flowerAdvice?.(input) : null;
         if (flowerTurn) {
           const { question, message } = flowerTurn;
@@ -198,10 +192,7 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
           ({ products, applied: itemFilter } = narrowByItem(products, item));
         }
         let turn, mode = 'rules';
-        if (advisorContext) {
-          turn = await prototypeLangGraphTurn(input, products, { env, fetcher, signal: request.signal, advisorContext, ranking });
-          mode = turn.mode;
-        } else if (fullChat) {
+        if (fullChat) {
           const feedback=chatAgent!=='full-chat';
           turn = await prototypeFullChatTurn(input,products,{env,fetcher,signal:request.signal,ranking,...(feedback?{agentFactory:createFeedbackAgent,maxReviews:Number(chatAgent.slice(-1))}:{})});
           mode = turn.mode;
@@ -221,13 +212,12 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         if (input.occasionText && input.routerPatch?.occasion === '명절' && turn.session.state.occasion === '명절') {
           turn = { ...turn, message: `선물하는 날을 명절로 설정했어요.\n${turn.message}` };
         }
-        const usedModel = mode === 'llm' || mode === 'agents' && turn.routing.llmCalls > 0;
+        const usedModel = mode === 'llm';
         const itemFields = itemFilterEnabled(env) ? { session: { ...turn.session, item_filter: item }, itemFilter } : {};
         return json({ ...turn, view: turn.view ?? recommendationView(turn.session, products, ranking), ...itemFields, mode, llmProvider: usedModel ? llm.provider : null, llmModel: usedModel ? llm.options.model : null, catalog: catalogLabel(env) });
       } catch (error) {
         if (error instanceof FullChatError) { const code=error.code==='configuration'?'configuration':'agent_unavailable';diagnose(code,503,error.routing);return json({error:'전체 채팅 Agent가 요청을 완료하지 못했어요. 조건은 바뀌지 않았어요. 다시 시도해주세요.',code,routing:error.routing},503); }
         if (error instanceof RouterInterpretationError) { diagnose('interpretation_unavailable',503,error.routing); return json({error:'조건 해석 서비스에 연결하지 못했어요. 조건은 바뀌지 않았어요. 다시 시도해주세요.',code:'interpretation_unavailable',routing:error.routing},503); }
-        if (error?.code === 'ERR_MODULE_NOT_FOUND') { diagnose('agent_unavailable',503); return json({error:'LangGraph 의존성을 설치해주세요. 저장소 루트에서 npm run setup을 실행하세요.',code:'agent_unavailable'},503); }
         if (error instanceof ApiError) { if(error.status>=500)diagnose(error.code,error.status); if (error.status === 429) headers['Retry-After'] = '60'; return json({ error: error.message, code: error.code }, error.status); }
         diagnose(['invalid_input','invalid_interpretation','version_conflict'].includes(error?.code)?error.code:'unavailable',503);
         // Keep tokens, input and upstream response bodies out of logs and errors.

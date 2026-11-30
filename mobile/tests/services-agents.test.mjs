@@ -1,13 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createServerChatService } from '../src/services/serverChatService.ts';
 import { agentContext, personalizeSession, emptyPersonalization } from '../src/services/personalization.ts';
-import { createApi } from '../../api/worker.mjs';
 import { singleInitial } from '../../lib/single-gift.mjs';
-import { toEngineProduct, todayKst } from '../../lib/catalog.mjs';
 
-const graph = await import('../../baseline/agents/d-langgraph/node_modules/@langchain/langgraph/package.json', { with: { type: 'json' } }).then(() => true, () => false);
 const gift = (category, price) => ({ id: `${category}-${price}`, name: '선물', category, price, description: '', icon: 'gift' });
 const data = {
   memories: [{ recipient: '어머니', preferences: ['category:coffee_tea'], excluded_categories: [], excluded_ingredients: ['견과류'], updatedAt: '2026-11-01' }],
@@ -49,21 +44,4 @@ test('agent mode leaves liked-purchase inference to the server but keeps remembe
   assert.deepEqual(agent.session.state.excluded_ingredients, ['견과류']);
   assert.deepEqual(agent.session.state.preferences, ['category:coffee_tea']);
   assert.deepEqual(personalizeSession(session, emptyPersonalization(), '엄마 선물', undefined, false).session.state.preferences, []);
-});
-
-test('live chat sends calendar and advisor toggles without saved history', { skip: graph ? false : 'npm install in baseline/agents/d-langgraph' }, async () => {
-  const rows = JSON.parse(readFileSync(new URL('../../supabase/seed/products-amazon.json', import.meta.url)));
-  const products = rows.map(r => toEngineProduct(r, todayKst()));
-  const api = createApi({ catalog: async () => products, fetcher: async () => Response.json({ id: 'owner', role: 'authenticated' }) });
-  const env = { SUPABASE_URL: 'https://test.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', APP_ORIGINS: '', IP_LIMITER: { limit: async () => ({ success: true }) }, USER_LIMITER: { limit: async () => ({ success: true }) } };
-  const auth = { getSession: async () => ({ data: { session: { access_token: 'test.jwt', user: { id: 'owner' } } }, error: null }) };
-  let posted;
-  const service = createServerChatService('https://api.example/api/chat', auth, 'owner', async (url, options) => { posted = JSON.parse(options.body); return api.fetch(new Request(url, options), env); });
-  const start = { state: { ...singleInitial(), recipients: ['어머니'], budget: { amount_krw: 50000, shipping_included: true } }, issues: [] };
-  const turn = await service.send(start, '나는 과자 좋아하는데 엄마는 우유 알레르기가 있어', [], 'typed', undefined, 'langgraph-advisors', { disabled: ['relationship'], ...agentContext(data, ['어머니'], events) });
-  assert.deepEqual(posted.agents, { disabled: ['relationship'], calendar: [{ title: '엄마 생일', date: '11-17', kind: 'birthday' }] });
-  assert.equal(turn.mode, 'agents');
-  assert.deepEqual(turn.session.state.excluded_ingredients, ['우유']);
-  assert.ok(turn.agents.opinions.every(o => !['memory', 'purchase_history'].includes(o.source)));
-  assert.ok(turn.agents.opinions.find(o => o.agent === 'relationship')?.enabled === false);
 });

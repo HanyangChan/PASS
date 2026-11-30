@@ -27,7 +27,7 @@ test('request agentMode selects the actual agent without changing the server def
 });
 test('unrecognized request modes fail before any model call',async()=>{
  const f=fixture();
- for(const agentMode of ['legacy','full-chat-feedback-1','invalid',null,{},1]) {
+ for(const agentMode of ['langgraph-advisors','legacy','full-chat-feedback-1','invalid',null,{},1]) {
   const response=await f.api.fetch(request({agentMode}),env);assert.equal(response.status,400);assert.equal((await response.json()).code,'invalid_request');
  }
  assert.equal(f.calls(),0);
