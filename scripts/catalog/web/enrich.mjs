@@ -1,18 +1,23 @@
 // ④ enrich (no network): selected.json → supabase/seed/products-kr.json (spec §4, §6).
 // Usage: node scripts/catalog/web/enrich.mjs
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { tagAllergens } from '../../../lib/allergens.mjs';
 import { CATEGORIES } from '../../../lib/catalog.mjs';
 import { arrivalDays, packagingFor, sweetnessFor } from '../demo-rules.mjs';
-import { PATHS, SEED_SET, SITES, imageFile } from './config.mjs';
+import { ADDON, PATHS, SEED_TAG, SITES, imageFile } from './config.mjs';
 
 export const CATEGORY_MAP = JSON.parse(readFileSync(new URL('./category-map.v1.json', import.meta.url), 'utf8'));
-// The extra run adds its own approved leaf categories in category-map.v2-extra.json (a draft sits next to it as
-// category-map.v2-extra.draft.json until approved; the draft is never read). Entries only add to v1.
-const EXTRA_MAP = new URL('./category-map.v2-extra.json', import.meta.url);
-if (SEED_SET === 'extra' && existsSync(EXTRA_MAP)) {
-  const extra = JSON.parse(readFileSync(EXTRA_MAP, 'utf8'));
+// Add-on runs add approved leaf categories on top of v1: every earlier add-on map in order (v2-extra, v3, …), then
+// the set's own category-map.<seed tag>.json (a draft sits next to each as *.draft.json until approved; drafts are
+// never read). v4 thus keeps v3's mappings; v2-extra and v3 read exactly what they read before.
+const mapRank = tag => tag === 'v2-extra' ? 2 : Number(tag.match(/^v(\d+)$/)?.[1] ?? NaN);
+const ADDON_MAPS = ADDON
+  ? [...new Set([...readdirSync(new URL('.', import.meta.url)).map(name => name.match(/^category-map\.(v\d+|v2-extra)\.json$/)?.[1]).filter(tag => tag && tag !== 'v1' && mapRank(tag) < mapRank(SEED_TAG)).sort((a, b) => mapRank(a) - mapRank(b)), 'v2-extra', SEED_TAG])]
+    .sort((a, b) => (mapRank(a) || Infinity) - (mapRank(b) || Infinity)).map(tag => new URL(`./category-map.${tag}.json`, import.meta.url))
+  : [];
+for (const file of ADDON_MAPS.filter(existsSync)) {
+  const extra = JSON.parse(readFileSync(file, 'utf8'));
   for (const key of ['by_site_category', 'exclude_site_categories', 'held_site_categories']) {
     CATEGORY_MAP[key] = { ...CATEGORY_MAP[key], ...extra[key] };
   }
@@ -71,7 +76,7 @@ export function validate(item) {
 // holdLiquor: the v1 rule tags alcohol for holidays only (decision 2026-11-13), which would silently drop every
 // new occasion tag from wine/champagne found by the extra seeds. Until that rule is decided for the new
 // occasions, extra-run alcohol is set aside in `heldLiquor` instead of entering the catalog.
-export function enrich(keywords, { site = 'naver', holdLiquor = SEED_SET === 'extra' } = {}) {
+export function enrich(keywords, { site = 'naver', holdLiquor = ADDON } = {}) {
   const byId = new Map(), held = [], heldLiquor = [], unmapped = new Set(), excluded = [];
   for (const entry of keywords) {
     for (const product of entry.picked) {

@@ -3,10 +3,10 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATEGORY_NAMES } from '../../../lib/catalog.mjs';
-import { BLOCKED_TITLE_WORDS, COLLECTION_NOTES, GENERIC_WORDS, IMAGE_PACING_MS, OCCASION_WORDS, OUTLIER_RATIO, PACING, PATHS, PER_KEYWORD, SEED_CHANGES, SEED_SET, SUFFIX, TERM_ALIASES, loadSeeds, path } from './config.mjs';
+import { BLOCKED_TITLE_WORDS, COLLECTION_NOTES, GENERIC_WORDS, IMAGE_PACING_MS, OCCASION_WORDS, OUTLIER_RATIO, PACING, PATHS, PER_KEYWORD, SEED_CHANGES, ADDON, SUFFIX, TERM_ALIASES, loadSeeds, path } from './config.mjs';
 import { CATEGORY_MAP } from './enrich.mjs';
 
-const EXTRA = SEED_SET === 'extra';
+const EXTRA = ADDON;
 const FIGURES = PATHS.figures;
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 
@@ -37,7 +37,7 @@ const priceStats = list => {
 
 // ---------- manifest ----------
 const collected = parsed.map(line => line.collected_at).filter(Boolean).sort();
-const blockedFiles = existsSync(PATHS.web) ? readdirSync(PATHS.web).filter(f => (EXTRA ? /^blocked-[a-z]+\.extra\.json$/ : /^blocked-[a-z]+\.json$/).test(f)) : [];
+const blockedFiles = existsSync(PATHS.web) ? readdirSync(PATHS.web).filter(f => (EXTRA ? f.startsWith('blocked-') && f.endsWith(`${SUFFIX}.json`) : /^blocked-[a-z]+\.json$/.test(f))) : [];
 const excludedTotals = keywords.reduce((acc, k) => { for (const [r, n] of Object.entries(k.excluded_counts)) acc[r] = (acc[r] ?? 0) + n; return acc; }, {});
 const manifest = {
   generated_at: new Date().toISOString(),
@@ -226,7 +226,7 @@ ${table(['카테고리', ...Object.values(OCCASIONS), '전체'], catRows)}
 - 리뷰 수 보유: ${withReviews}/${products.length} (${pct(withReviews, products.length)})
 - 배송비(목록 기본 배송비) 보유: ${shippingKnown.length}/${products.length}, 그중 유료 ${shippingKnown.filter(p => p.shipping_fee > 0).length}개. 조건부 무료배송 기준 금액은 목록에 없어 전부 null
 - 선물세트 규칙: ${products.filter(p => p.gift_set === true).length}개 true, ${products.filter(p => p.gift_set === false).length}개 false(규칙 완화)
-- 주류: ${products.filter(p => p.alcohol).length}개${EXTRA ? ' (v2-extra 주류는 명절 전용 규칙 결정 전까지 enrich가 보류하므로 0개가 정상. 보류 목록은 enrich-held.extra.json의 held_liquor)' : ', 모두 명절 태그만'}
+- 주류: ${products.filter(p => p.alcohol).length}개${EXTRA ? ' (추가 세트의 주류는 명절 전용 규칙 결정 전까지 enrich가 보류하므로 0개가 정상. 보류 목록은 enrich-held${SUFFIX}.json의 held_liquor)' : ', 모두 명절 태그만'}
 
 ## 5. 선정 과정에서 제외된 결과
 

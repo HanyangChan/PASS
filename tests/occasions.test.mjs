@@ -11,7 +11,7 @@ const read = file => JSON.parse(readFileSync(new URL(file, import.meta.url), 'ut
 test('the occasion table covers every tag in the catalog and every seed occasion', () => {
   const tags = new Set(read('../supabase/seed/products-kr.json').flatMap(product => product.occasions));
   assert.deepEqual([...tags].filter(tag => !OCCASION_IDS.includes(tag)), []);
-  const seedIds = [...Object.keys(read('../occasion-seeds.v1.2.json').occasions), ...Object.keys(read('../occasion-seeds.v2-extra.json').occasions)];
+  const seedIds = [...Object.keys(read('../occasion-seeds.v1.2.json').occasions), ...Object.keys(read('../occasion-seeds.v2-extra.json').occasions), ...Object.keys(read('../occasion-seeds.v3.json').occasions), ...Object.keys(read('../occasion-seeds.v4.json').occasions)];
   assert.deepEqual(seedIds.filter(id => !OCCASION_IDS.includes(id)), []);
   assert.deepEqual(OCCASION_IDS.filter(id => !seedIds.includes(id)), []);
   assert.equal(new Set(OCCASION_IDS).size, OCCASIONS.length);
@@ -25,6 +25,7 @@ test('occasion words map to catalog tags, ignoring spaces, with several tags whe
   assert.deepEqual(tagsForOccasion('첫 출근'), tagsForOccasion('첫출근'));
   assert.deepEqual(tagsForOccasion('첫출근'), ['first_job']);
   assert.deepEqual(tagsForOccasion('병문안'), ['hospital_visit']);
+  assert.deepEqual(tagsForOccasion('집들이'), ['invitation', 'housewarming']);
   assert.deepEqual(tagsForOccasion('송별회'), ['farewell']);
   assert.deepEqual(tagsForOccasion('퇴직'), ['farewell']);
   for (const word of ['기념일', '결혼기념일', '크리스마스', '졸업', '승진', '개업', '', null, undefined]) assert.deepEqual(tagsForOccasion(word), [], String(word));

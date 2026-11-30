@@ -1,0 +1,1180 @@
+{
+ "version": "v3.0",
+ "note": "아마존 카탈로그(3,376개)와 한국 카탈로그를 1:1로 맞추기 위한 세 번째 세트. 받는 사람·생활 맥락 10개 × 품목 검색어. 검색어당 8개 선정(한 페이지 유효 결과 약 30개, 판매처·브랜드 중복 없이). cat은 검색어가 겨냥한 카테고리 힌트(gap.mjs 진척 계산용, 실제 카테고리는 네이버 카테고리 경로 매핑으로 정해진다). 받는 사람 단어(남자·여성·키즈 등)는 관련성 규칙에서 빼서 '남자'만 들어간 다른 상품이 통과하지 않게 한다.",
+ "per_keyword": 8,
+ "strip_recipient_words": true,
+ "groups": {
+  "men": "남성",
+  "women": "여성",
+  "family": "부모님·어르신",
+  "kids": "아이",
+  "teen": "청소년",
+  "couple": "연인",
+  "work": "직장",
+  "life": "생활·집",
+  "hobby": "운동·취미"
+ },
+ "seed_changes": [],
+ "occasions": {
+  "for_him": {
+   "label": "남성 선물",
+   "group": "men",
+   "keywords": [
+    {
+     "q": "노이즈캔슬링 이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "오픈형 무선이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "골전도 이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "넥밴드 이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "무선 헤드폰",
+     "cat": "audio"
+    },
+    {
+     "q": "노이즈캔슬링 헤드폰",
+     "cat": "audio"
+    },
+    {
+     "q": "게이밍 헤드셋",
+     "cat": "audio"
+    },
+    {
+     "q": "사운드바",
+     "cat": "audio"
+    },
+    {
+     "q": "PC 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "북쉘프 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "남성 메탈시계",
+     "cat": "watch"
+    },
+    {
+     "q": "남성 가죽시계",
+     "cat": "watch"
+    },
+    {
+     "q": "다이버 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "오토매틱 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "전자시계",
+     "cat": "watch"
+    },
+    {
+     "q": "스포츠 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "빈티지 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "메시밴드 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "남자 서류가방",
+     "cat": "bag"
+    },
+    {
+     "q": "남성 크로스백",
+     "cat": "bag"
+    },
+    {
+     "q": "노트북 백팩",
+     "cat": "bag"
+    },
+    {
+     "q": "남자 클러치백",
+     "cat": "bag"
+    },
+    {
+     "q": "메신저백",
+     "cat": "bag"
+    },
+    {
+     "q": "슬링백",
+     "cat": "bag"
+    },
+    {
+     "q": "남자 장지갑",
+     "cat": "bag"
+    },
+    {
+     "q": "머니클립",
+     "cat": "bag"
+    },
+    {
+     "q": "남자 벨트",
+     "cat": "accessory"
+    },
+    {
+     "q": "넥타이핀",
+     "cat": "accessory"
+    },
+    {
+     "q": "커프스 버튼",
+     "cat": "accessory"
+    },
+    {
+     "q": "볼캡 모자",
+     "cat": "accessory"
+    },
+    {
+     "q": "남자 선글라스",
+     "cat": "accessory"
+    },
+    {
+     "q": "남자 스킨로션 세트",
+     "cat": "beauty"
+    },
+    {
+     "q": "남성 올인원 로션",
+     "cat": "beauty"
+    },
+    {
+     "q": "남자 향수",
+     "cat": "beauty"
+    },
+    {
+     "q": "남자 비비크림",
+     "cat": "beauty"
+    },
+    {
+     "q": "전기면도기",
+     "cat": "personal_care"
+    },
+    {
+     "q": "코털제거기",
+     "cat": "personal_care"
+    }
+   ]
+  },
+  "for_her": {
+   "label": "여성 선물",
+   "group": "women",
+   "keywords": [
+    {
+     "q": "립스틱 선물세트",
+     "cat": "makeup"
+    },
+    {
+     "q": "립틴트",
+     "cat": "makeup"
+    },
+    {
+     "q": "립글로스",
+     "cat": "makeup"
+    },
+    {
+     "q": "쿠션 팩트",
+     "cat": "makeup"
+    },
+    {
+     "q": "파운데이션",
+     "cat": "makeup"
+    },
+    {
+     "q": "아이섀도우 팔레트",
+     "cat": "makeup"
+    },
+    {
+     "q": "마스카라",
+     "cat": "makeup"
+    },
+    {
+     "q": "아이라이너",
+     "cat": "makeup"
+    },
+    {
+     "q": "블러셔",
+     "cat": "makeup"
+    },
+    {
+     "q": "하이라이터",
+     "cat": "makeup"
+    },
+    {
+     "q": "컨실러",
+     "cat": "makeup"
+    },
+    {
+     "q": "메이크업 브러쉬 세트",
+     "cat": "makeup"
+    },
+    {
+     "q": "메이크업 픽서",
+     "cat": "makeup"
+    },
+    {
+     "q": "아이브로우 펜슬",
+     "cat": "makeup"
+    },
+    {
+     "q": "프라이머",
+     "cat": "makeup"
+    },
+    {
+     "q": "쉐딩",
+     "cat": "makeup"
+    },
+    {
+     "q": "립펜슬",
+     "cat": "makeup"
+    },
+    {
+     "q": "립 플럼퍼",
+     "cat": "makeup"
+    },
+    {
+     "q": "네일 폴리시 세트",
+     "cat": "makeup"
+    },
+    {
+     "q": "젤네일 스티커",
+     "cat": "makeup"
+    },
+    {
+     "q": "메이크업 퍼프 세트",
+     "cat": "makeup"
+    },
+    {
+     "q": "립 앤 치크",
+     "cat": "makeup"
+    },
+    {
+     "q": "여자 향수",
+     "cat": "beauty"
+    },
+    {
+     "q": "니치 향수",
+     "cat": "beauty"
+    },
+    {
+     "q": "롤온 향수",
+     "cat": "beauty"
+    },
+    {
+     "q": "고체 향수",
+     "cat": "beauty"
+    },
+    {
+     "q": "바디미스트",
+     "cat": "beauty"
+    },
+    {
+     "q": "헤어 에센스",
+     "cat": "beauty"
+    },
+    {
+     "q": "헤어 오일",
+     "cat": "beauty"
+    },
+    {
+     "q": "수분크림",
+     "cat": "beauty"
+    },
+    {
+     "q": "아이크림",
+     "cat": "beauty"
+    },
+    {
+     "q": "앰플 세트",
+     "cat": "beauty"
+    },
+    {
+     "q": "선크림 선물세트",
+     "cat": "beauty"
+    },
+    {
+     "q": "시트 마스크팩 세트",
+     "cat": "beauty"
+    },
+    {
+     "q": "클렌징 오일",
+     "cat": "beauty"
+    },
+    {
+     "q": "바디 스크럽",
+     "cat": "beauty"
+    },
+    {
+     "q": "네일 영양제",
+     "cat": "beauty"
+    },
+    {
+     "q": "립 오일",
+     "cat": "beauty"
+    },
+    {
+     "q": "14k 목걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "실버 귀걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "진주 목걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "진주 귀걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "탄생석 목걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "이니셜 목걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "큐빅 귀걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "레이어드 목걸이",
+     "cat": "jewelry"
+    },
+    {
+     "q": "발찌",
+     "cat": "jewelry"
+    },
+    {
+     "q": "체인 반지",
+     "cat": "jewelry"
+    },
+    {
+     "q": "브로치",
+     "cat": "jewelry"
+    },
+    {
+     "q": "원석 팔찌",
+     "cat": "jewelry"
+    },
+    {
+     "q": "여성 숄더백",
+     "cat": "bag"
+    },
+    {
+     "q": "여성 토트백",
+     "cat": "bag"
+    },
+    {
+     "q": "미니 크로스백",
+     "cat": "bag"
+    },
+    {
+     "q": "버킷백",
+     "cat": "bag"
+    },
+    {
+     "q": "호보백",
+     "cat": "bag"
+    },
+    {
+     "q": "여성 반지갑",
+     "cat": "bag"
+    },
+    {
+     "q": "여성 장지갑",
+     "cat": "bag"
+    },
+    {
+     "q": "캔버스 토트백",
+     "cat": "bag"
+    },
+    {
+     "q": "가죽 숄더백",
+     "cat": "bag"
+    },
+    {
+     "q": "화장품 파우치",
+     "cat": "bag"
+    },
+    {
+     "q": "여성 손목시계",
+     "cat": "watch"
+    },
+    {
+     "q": "여성 메탈시계",
+     "cat": "watch"
+    },
+    {
+     "q": "여성 벨트",
+     "cat": "accessory"
+    },
+    {
+     "q": "헤어 집게핀",
+     "cat": "accessory"
+    },
+    {
+     "q": "실크 헤어밴드",
+     "cat": "accessory"
+    },
+    {
+     "q": "고데기",
+     "cat": "personal_care"
+    }
+   ]
+  },
+  "for_parents": {
+   "label": "부모님·어르신 선물",
+   "group": "family",
+   "keywords": [
+    {
+     "q": "루테인",
+     "cat": "health"
+    },
+    {
+     "q": "오메가3",
+     "cat": "health"
+    },
+    {
+     "q": "유산균 선물",
+     "cat": "health"
+    },
+    {
+     "q": "콜라겐",
+     "cat": "health"
+    },
+    {
+     "q": "비타민C",
+     "cat": "health"
+    },
+    {
+     "q": "밀크씨슬",
+     "cat": "health"
+    },
+    {
+     "q": "녹용 선물",
+     "cat": "health"
+    },
+    {
+     "q": "프로폴리스",
+     "cat": "health"
+    },
+    {
+     "q": "마그네슘",
+     "cat": "health"
+    },
+    {
+     "q": "석류즙",
+     "cat": "health"
+    },
+    {
+     "q": "홍삼 젤리",
+     "cat": "health"
+    },
+    {
+     "q": "목 어깨 마사지기",
+     "cat": "health"
+    },
+    {
+     "q": "족욕기",
+     "cat": "health"
+    },
+    {
+     "q": "혈압계",
+     "cat": "health"
+    },
+    {
+     "q": "프라이팬 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "냄비 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "칼 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "원목 도마",
+     "cat": "kitchen"
+    },
+    {
+     "q": "수저 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "그릇 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "접시 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "유리 밀폐용기",
+     "cat": "kitchen"
+    },
+    {
+     "q": "에어프라이어",
+     "cat": "kitchen"
+    },
+    {
+     "q": "전기포트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "녹차 선물세트",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "보이차",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "대추차",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "유자차 선물",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "쌍화 생강차",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "효도 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "효도 라디오",
+     "cat": "audio"
+    },
+    {
+     "q": "휴대용 라디오",
+     "cat": "audio"
+    },
+    {
+     "q": "벽시계",
+     "cat": "decor"
+    },
+    {
+     "q": "탁상시계",
+     "cat": "decor"
+    }
+   ]
+  },
+  "for_kids": {
+   "label": "아이 선물",
+   "group": "kids",
+   "keywords": [
+    {
+     "q": "블록 장난감",
+     "cat": "toy"
+    },
+    {
+     "q": "원목 장난감",
+     "cat": "toy"
+    },
+    {
+     "q": "RC카",
+     "cat": "toy"
+    },
+    {
+     "q": "공룡 피규어",
+     "cat": "toy"
+    },
+    {
+     "q": "인형의 집",
+     "cat": "toy"
+    },
+    {
+     "q": "소꿉놀이 세트",
+     "cat": "toy"
+    },
+    {
+     "q": "키즈 카메라",
+     "cat": "toy"
+    },
+    {
+     "q": "과학 실험 키트",
+     "cat": "toy"
+    },
+    {
+     "q": "슬라임 키트",
+     "cat": "toy"
+    },
+    {
+     "q": "미니카 세트",
+     "cat": "toy"
+    },
+    {
+     "q": "3D 입체 퍼즐",
+     "cat": "toy"
+    },
+    {
+     "q": "파티 보드게임",
+     "cat": "toy"
+    },
+    {
+     "q": "무선조종 드론",
+     "cat": "toy"
+    },
+    {
+     "q": "키즈 스마트워치",
+     "cat": "watch"
+    },
+    {
+     "q": "어린이 손목시계",
+     "cat": "watch"
+    },
+    {
+     "q": "어린이 헤드폰",
+     "cat": "audio"
+    },
+    {
+     "q": "캐릭터 블루투스 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "초등학생 책가방",
+     "cat": "bag"
+    },
+    {
+     "q": "아동 백팩",
+     "cat": "bag"
+    },
+    {
+     "q": "어린이 비타민 젤리",
+     "cat": "health"
+    },
+    {
+     "q": "캐릭터 젤리 선물",
+     "cat": "snack"
+    }
+   ]
+  },
+  "for_teens": {
+   "label": "청소년 선물",
+   "group": "teen",
+   "keywords": [
+    {
+     "q": "가성비 무선이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "무선 헤드셋",
+     "cat": "audio"
+    },
+    {
+     "q": "MP3 플레이어",
+     "cat": "audio"
+    },
+    {
+     "q": "휴대용 CD 플레이어",
+     "cat": "audio"
+    },
+    {
+     "q": "블루투스 키보드",
+     "cat": "digital"
+    },
+    {
+     "q": "무선 마우스",
+     "cat": "digital"
+    },
+    {
+     "q": "태블릿 거치대",
+     "cat": "digital"
+    },
+    {
+     "q": "3in1 무선충전 스탠드",
+     "cat": "digital"
+    },
+    {
+     "q": "프라모델",
+     "cat": "toy"
+    },
+    {
+     "q": "피규어 선물",
+     "cat": "toy"
+    },
+    {
+     "q": "학생 책가방",
+     "cat": "bag"
+    },
+    {
+     "q": "힙색",
+     "cat": "bag"
+    },
+    {
+     "q": "학생 손목시계",
+     "cat": "watch"
+    },
+    {
+     "q": "청소년 기초화장품",
+     "cat": "beauty"
+    },
+    {
+     "q": "틴트 립밤",
+     "cat": "beauty"
+    }
+   ]
+  },
+  "for_couple": {
+   "label": "연인 선물",
+   "group": "couple",
+   "keywords": [
+    {
+     "q": "커플 팔찌",
+     "cat": "jewelry"
+    },
+    {
+     "q": "남자 팔찌",
+     "cat": "jewelry"
+    },
+    {
+     "q": "남자 반지",
+     "cat": "jewelry"
+    },
+    {
+     "q": "각인 반지",
+     "cat": "jewelry"
+    },
+    {
+     "q": "18k 반지",
+     "cat": "jewelry"
+    },
+    {
+     "q": "진주 헤어핀",
+     "cat": "jewelry"
+    },
+    {
+     "q": "커플 반지 실버",
+     "cat": "jewelry"
+    },
+    {
+     "q": "커플시계 세트",
+     "cat": "watch"
+    },
+    {
+     "q": "스마트워치",
+     "cat": "watch"
+    },
+    {
+     "q": "손수건 선물",
+     "cat": "accessory"
+    },
+    {
+     "q": "행커치프 선물",
+     "cat": "accessory"
+    },
+    {
+     "q": "LP 턴테이블",
+     "cat": "audio"
+    },
+    {
+     "q": "레트로 라디오",
+     "cat": "audio"
+    },
+    {
+     "q": "무드등 블루투스 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "LED 액자",
+     "cat": "decor"
+    },
+    {
+     "q": "무드 조명",
+     "cat": "decor"
+    },
+    {
+     "q": "캔들 워머",
+     "cat": "decor"
+    }
+   ]
+  },
+  "for_coworker": {
+   "label": "직장 동료 선물",
+   "group": "work",
+   "keywords": [
+    {
+     "q": "홍차 선물세트",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "허브티 세트",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "캡슐커피 선물",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "콜드브루 선물세트",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "디카페인 원두",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "스페셜티 원두",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "티백 샘플러",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "말차 세트",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "밀크티 선물",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "콤부차",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "수제 쿠키 선물",
+     "cat": "snack"
+    },
+    {
+     "q": "다쿠아즈",
+     "cat": "snack"
+    },
+    {
+     "q": "휘낭시에 선물",
+     "cat": "snack"
+    },
+    {
+     "q": "카스테라 선물",
+     "cat": "snack"
+    },
+    {
+     "q": "프레첼 선물",
+     "cat": "snack"
+    },
+    {
+     "q": "누룽지 과자",
+     "cat": "snack"
+    },
+    {
+     "q": "견과 바 선물",
+     "cat": "snack"
+    },
+    {
+     "q": "커트러리 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "커플 머그컵",
+     "cat": "kitchen"
+    },
+    {
+     "q": "핸드블렌더",
+     "cat": "kitchen"
+    },
+    {
+     "q": "토스터기",
+     "cat": "kitchen"
+    },
+    {
+     "q": "와플메이커",
+     "cat": "kitchen"
+    },
+    {
+     "q": "캡슐 커피머신",
+     "cat": "kitchen"
+    },
+    {
+     "q": "미니 빔프로젝터",
+     "cat": "digital"
+    },
+    {
+     "q": "디지털 액자",
+     "cat": "digital"
+    }
+   ]
+  },
+  "housewarming": {
+   "label": "집들이·인테리어 선물",
+   "group": "life",
+   "keywords": [
+    {
+     "q": "꽃병",
+     "cat": "decor"
+    },
+    {
+     "q": "인테리어 오브제",
+     "cat": "decor"
+    },
+    {
+     "q": "쿠션 커버",
+     "cat": "decor"
+    },
+    {
+     "q": "패브릭 포스터",
+     "cat": "decor"
+    },
+    {
+     "q": "원목 트레이",
+     "cat": "decor"
+    },
+    {
+     "q": "캔들 홀더",
+     "cat": "decor"
+    },
+    {
+     "q": "미니 정원",
+     "cat": "decor"
+    },
+    {
+     "q": "인센스 홀더",
+     "cat": "decor"
+    },
+    {
+     "q": "와인 오프너 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "티포트 세트",
+     "cat": "kitchen"
+    },
+    {
+     "q": "스마트 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "블루투스 마이크",
+     "cat": "audio"
+    },
+    {
+     "q": "노래방 마이크",
+     "cat": "audio"
+    }
+   ]
+  },
+  "active": {
+   "label": "운동·취미 선물",
+   "group": "hobby",
+   "keywords": [
+    {
+     "q": "폼롤러",
+     "cat": "fitness"
+    },
+    {
+     "q": "요가 블럭",
+     "cat": "fitness"
+    },
+    {
+     "q": "필라테스 링",
+     "cat": "fitness"
+    },
+    {
+     "q": "덤벨 세트",
+     "cat": "fitness"
+    },
+    {
+     "q": "케틀벨",
+     "cat": "fitness"
+    },
+    {
+     "q": "악력기",
+     "cat": "fitness"
+    },
+    {
+     "q": "스마트 줄넘기",
+     "cat": "fitness"
+    },
+    {
+     "q": "푸쉬업바",
+     "cat": "fitness"
+    },
+    {
+     "q": "문틀 철봉",
+     "cat": "fitness"
+    },
+    {
+     "q": "홈트 밴드 세트",
+     "cat": "fitness"
+    },
+    {
+     "q": "러닝 암밴드",
+     "cat": "fitness"
+    },
+    {
+     "q": "스포츠 물병",
+     "cat": "fitness"
+    },
+    {
+     "q": "운동 가방",
+     "cat": "fitness"
+    },
+    {
+     "q": "등산 스틱",
+     "cat": "fitness"
+    },
+    {
+     "q": "골프공 선물세트",
+     "cat": "fitness"
+    },
+    {
+     "q": "골프 장갑",
+     "cat": "fitness"
+    },
+    {
+     "q": "테니스 라켓",
+     "cat": "fitness"
+    },
+    {
+     "q": "배드민턴 라켓 세트",
+     "cat": "fitness"
+    },
+    {
+     "q": "탁구 라켓",
+     "cat": "fitness"
+    },
+    {
+     "q": "자전거 헬멧",
+     "cat": "fitness"
+    },
+    {
+     "q": "수영 고글",
+     "cat": "fitness"
+    },
+    {
+     "q": "스포츠 양말 세트",
+     "cat": "fitness"
+    },
+    {
+     "q": "마사지볼",
+     "cat": "fitness"
+    },
+    {
+     "q": "스텝퍼",
+     "cat": "fitness"
+    },
+    {
+     "q": "복근 롤러",
+     "cat": "fitness"
+    },
+    {
+     "q": "캠핑 랜턴",
+     "cat": "fitness"
+    },
+    {
+     "q": "운동용 블루투스 이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "방수 블루투스 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "캠핑 블루투스 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "등산 배낭",
+     "cat": "bag"
+    },
+    {
+     "q": "더플백",
+     "cat": "bag"
+    },
+    {
+     "q": "런닝 힙색",
+     "cat": "bag"
+    },
+    {
+     "q": "러닝 스마트워치",
+     "cat": "watch"
+    }
+   ]
+  },
+  "self_care": {
+   "label": "힐링·자기관리 선물",
+   "group": "life",
+   "keywords": [
+    {
+     "q": "입욕 바스밤",
+     "cat": "beauty"
+    },
+    {
+     "q": "풋크림",
+     "cat": "beauty"
+    },
+    {
+     "q": "바디로션 선물",
+     "cat": "beauty"
+    },
+    {
+     "q": "비건 화장품 세트",
+     "cat": "beauty"
+    },
+    {
+     "q": "두피 마사지기",
+     "cat": "personal_care"
+    },
+    {
+     "q": "아로마 디퓨저 기기",
+     "cat": "personal_care"
+    },
+    {
+     "q": "수면 이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "백색소음 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "수면 영양제",
+     "cat": "health"
+    },
+    {
+     "q": "순은 반지",
+     "cat": "jewelry"
+    },
+    {
+     "q": "여권지갑",
+     "cat": "bag"
+    },
+    {
+     "q": "동전지갑",
+     "cat": "bag"
+    },
+    {
+     "q": "키 홀더 지갑",
+     "cat": "bag"
+    },
+    {
+     "q": "카메라 가방",
+     "cat": "bag"
+    }
+   ]
+  }
+ }
+}
