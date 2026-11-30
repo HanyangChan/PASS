@@ -39,3 +39,31 @@ SEEDS=extra node scripts/catalog/web/manual-helper.mjs --site naver --occasion-g
 폴더를 매번 옮기기 싫으면 `--inbox`를 붙인다: 모든 페이지를 `data/catalog/web/manual/_inbox/` 한 폴더에 저장하면(Chrome이 마지막 저장 위치를 기억한다) 도우미가 Enter 때마다 상황 폴더로 옮긴다. 파일명이 바뀌었으면(`(1)` 등) 페이지 `<title>`의 검색어로 찾는다. 도우미 없이 저장했거나 남은 파일은 `SEEDS=extra node scripts/catalog/web/sort-inbox.mjs --site naver [--dry-run]`로 분류한다. 이미 있는 파일은 덮어쓰지 않고 inbox에 남긴다.
 
 저장이 끝나면: `SEEDS=extra` 로 `parse.mjs --site naver` → `select.mjs` → `images.mjs` → `select.mjs`(사진 없는 상품 교체) → `review-extra.mjs`(이상한 검색어·상황별 분포·기존과 겹침·매핑 없는 카테고리) → 매핑 승인 후 `category-map.v2-extra.json` 작성 → `enrich.mjs`(→ `data/catalog/web/products-kr.extra.json`) → `report.mjs`. 마지막으로 `node scripts/catalog/web/merge-extra.mjs`(미리보기) / `--write`가 같은 상품(id·URL·정규화 상품명+판매처)을 하나로 합치고 기존 레코드에는 `occasions` 태그만 추가한다. 추가 상황의 주류는 상황 태그 규칙이 정해질 때까지 `enrich-held.extra.json`의 `held_liquor`로 보류된다.
+
+### 계속 수집하기: 아마존과 1:1 맞추기 (`occasion-seeds.v3.json` 이후 세트)
+
+추가 세트는 이름만 바꿔 같은 파이프라인으로 돈다. `SEEDS=<이름>`은 `occasion-seeds.<이름>.json`을 읽고(`extra`만 예외로 `v2-extra` 파일), 중간 산출물은 `.<이름>`, 상품은 `data/catalog/web/products-kr.<이름>.json`(스테이징)에 쓴다. 상황 id는 모든 시드 파일 사이에서 겹치면 멈춘다. 자동 수집은 2026-11-13 파일럿에서 차단됐고, 명세상 캡차 풀이·프록시·User-Agent 위장 같은 회피는 하지 않으므로 **수동 저장 모드**로 모은다.
+
+**v3 (받는 사람·생활 맥락 10개 × 275개 검색어, 검색어당 8개, 최대 약 2,200개):** 아마존(3,376개) 대비 한국 카탈로그에 비어 있는 음향기기·가방·뷰티·메이크업·운동용품·시계·주얼리를 중심으로 짰다. 검색어마다 `cat`(겨냥한 카테고리 힌트)이 있고, `strip_recipient_words: true`라서 "남자 서류가방"의 관련성 판단은 "서류가방"만 본다(제목에 "남자"만 있는 다른 상품이 통과하지 않음).
+
+```sh
+SEEDS=v3 node scripts/catalog/web/gap.mjs                                  # 카테고리별 남은 개수 + 저장 진척
+SEEDS=v3 node scripts/catalog/web/collect.mjs --site naver --manual-list   # → manual/naver-urls.v3.tsv (네트워크 없음)
+SEEDS=v3 node scripts/catalog/web/manual-helper.mjs --site naver --inbox --occasion-group women   # men|women|family|kids|teen|couple|work|life|hobby
+```
+
+한 번에 다 저장할 필요 없다. 도우미는 저장된 파일을 건너뛰므로 그룹별로 나눠 여러 날에 걸쳐 저장하고, 중간중간 `gap.mjs`로 진척을 본다. 저장이 끝나면 v2-extra와 같은 순서로 돌린다.
+
+```sh
+SEEDS=v3 node scripts/catalog/web/parse.mjs --site naver
+SEEDS=v3 node scripts/catalog/web/select.mjs --no-photo-rule
+SEEDS=v3 node scripts/catalog/web/images.mjs
+SEEDS=v3 node scripts/catalog/web/select.mjs                 # 사진 없는 상품을 다음 순위로 교체
+SEEDS=v3 node scripts/catalog/web/review-extra.mjs           # → review.v3.md: 결과가 이상한 검색어, 매핑 없는 네이버 카테고리
+# 매핑 없는 카테고리를 검토해 scripts/catalog/web/category-map.v3.json 작성(v1 → v2-extra → v3 순으로 덧붙음)
+SEEDS=v3 node scripts/catalog/web/enrich.mjs                 # → data/catalog/web/products-kr.v3.json
+SEEDS=v3 node scripts/catalog/web/report.mjs
+SEEDS=v3 node scripts/catalog/web/merge-extra.mjs            # 미리보기, 확인 후 --write
+```
+
+결과가 이상한 검색어(선정 2개 미만, 대부분 무관·빈 포장재)는 시드 파일에서 바꾸고 `seed_changes`에 이유를 남긴 뒤 그 페이지만 다시 저장한다. 다음 세트가 필요하면 `occasion-seeds.v4.json`을 같은 형식으로 만들어 `SEEDS=v4`로 돌린다(상황 id·검색어는 기존 세트와 겹치지 않게, `gap.mjs`의 남은 카테고리를 보고 `cat`을 배분).

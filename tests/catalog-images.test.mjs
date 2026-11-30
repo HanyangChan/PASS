@@ -10,8 +10,8 @@ import { selectForKeyword } from '../scripts/catalog/web/select.mjs';
 const web = JSON.parse(readFileSync(PATHS.products, 'utf8'));
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(8)]);
 
-test('all 1125 web products name their committed photo file only, never a hosted or seller address', () => {
-  assert.equal(web.length, 1125); // 590 (v1.2) + 535 (v2-extra)
+test('all 3379 web products name their committed photo file only, never a hosted or seller address', () => {
+  assert.equal(web.length, 3379); // 590 (v1.2) + 535 (v2-extra) + 2046 (v3: for_her 500, for_him 271, for_parents 261, for_kids 163, for_teens 97, for_couple 119, for_coworker 183, active 246, housewarming+self_care 206) + 208 (v4: tech 38, fashion 74, beauty 41, sports 30, taste 25)
   for (const item of web) {
     assert.equal(item.image_file, `${item.id}.webp`, item.id);
     assert.ok(!('image_url' in item), item.id);
@@ -19,7 +19,7 @@ test('all 1125 web products name their committed photo file only, never a hosted
   }
 });
 
-// The photos are committed (supabase/seed/images-kr/), so this always runs: 1125/1125, no extras.
+// The photos are committed (supabase/seed/images-kr/), so this always runs: 3379/3379, no extras.
 test('supabase/seed/images-kr holds a WebP photo for every web product and nothing else', () => {
   const files = new Set(readdirSync(PATHS.images));
   const missing = web.filter(item => !files.has(item.image_file)).map(item => item.id);
