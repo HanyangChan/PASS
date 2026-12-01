@@ -11,7 +11,7 @@ import { prototypeRouterTurn, RouterInterpretationError } from './router-agent.m
 import { prototypeFullChatTurn, FullChatError } from './full-chat-agent.mjs';
 import { createAgent as createFeedbackAgent } from '../baseline/agents/full-chat-feedback/index.mjs';
 import { resolveLlm } from '../lib/llm-provider.mjs';
-import { parseConditions } from '../baseline/agents/a-router/parser.mjs';
+import { hasOccasionPhrase, parseConditions } from '../baseline/agents/a-router/parser.mjs';
 import { validProductFeedback } from '../lib/feedback.mjs';
 import { validateMemoryContext } from '../lib/memory.mjs';
 
@@ -43,7 +43,7 @@ function explicitGiftPatch(text, state, shoppingText) {
   const occasion = occasionReply(text);
   if (occasion) return { occasion };
   const shopping = shoppingText?.(text);
-  if (!shopping && !/(?:명절|설날|추석|한가위)(?:에)?\s*(?:(?:드릴|줄|드리는|주는)\s+)?선물/.test(text)) return null;
+  if (!shopping && !hasOccasionPhrase(text)) return null;
   const parsed = parseConditions(shopping ?? text, engineState(state));
   const patch = parsed.patch;
   if (parsed.unresolved || parsed.questions.length || parsed.limitations?.length || patch.quantity !== undefined ||

@@ -55,6 +55,11 @@ test('budget and shipping phrasings', () => {
 test('occasions: 생신, 합격 축하, 결혼기념일', () => {
   const birthday = ok(parse('엄마 생신 선물 추천', initial()));
   assert.deepEqual([birthday.recipients, birthday.occasion], [['어머니'], '생일']);
+  assert.deepEqual(ok(parse('생일 선물을 주려고해', initial())), { occasion: '생일' });
+  assert.deepEqual(ok(parse('어머니께 생신 선물을 드리려고 해요.', initial())), {
+    occasion: '생일', recipients: ['어머니'],
+  });
+  assert.equal(parse('생일 선물을 주려고 하는 건 아니에요', initial()).unresolved, true);
   assert.equal(ok(parse('합격 축하 선물')).occasion, '합격');
   assert.equal(ok(parse('결혼기념일 선물')).occasion, '기념일');
 });
@@ -115,4 +120,20 @@ test('through the router: no model calls, hypotheticals never change the real co
     assert.notEqual(out.kind, 'question', `${text}: ${out.question}`);
   }
   assert.equal(calls, 0);
+});
+
+test('occasion clauses accept everyday endings across the shared occasion vocabulary', () => {
+  for (const [text, occasion, recipient] of [
+    ['친구가 생일이라 선물을 찾고있어', '생일', '친구'],
+    ['어머니가 생신이어서 선물을 찾고 있어요', '생일', '어머니'],
+    ['동생이 졸업해서 선물을 찾고 있어', '졸업', '동생'],
+    ['동료가 집들이라 선물을 찾고 있어', '집들이', '동료'],
+    ['친구가 승진했는데 선물을 찾고 있어', '승진', '친구'],
+    ['부모님께 설 선물을 드리려고 해요', '명절', '부모님'],
+  ]) {
+    assert.deepEqual(ok(parse(text, initial())), { occasion, recipients: [recipient] }, text);
+  }
+  for (const text of ['사과 선물', '백일 선물', '해외여행 선물', '친구가 생일이라 선물을 안 찾고 있어', '생일, 졸업 선물']) {
+    assert.equal(parse(text, initial()).patch.occasion, undefined, text);
+  }
 });
