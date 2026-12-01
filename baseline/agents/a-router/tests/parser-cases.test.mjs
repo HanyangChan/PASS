@@ -55,6 +55,11 @@ test('budget and shipping phrasings', () => {
 test('occasions: 생신, 합격 축하, 결혼기념일', () => {
   const birthday = ok(parse('엄마 생신 선물 추천', initial()));
   assert.deepEqual([birthday.recipients, birthday.occasion], [['어머니'], '생일']);
+  assert.deepEqual(ok(parse('생일 선물을 주려고해', initial())), { occasion: '생일' });
+  assert.deepEqual(ok(parse('어머니께 생신 선물을 드리려고 해요.', initial())), {
+    occasion: '생일', recipients: ['어머니'],
+  });
+  assert.equal(parse('생일 선물을 주려고 하는 건 아니에요', initial()).unresolved, true);
   assert.equal(ok(parse('합격 축하 선물')).occasion, '합격');
   assert.equal(ok(parse('결혼기념일 선물')).occasion, '기념일');
 });

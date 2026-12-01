@@ -43,7 +43,7 @@ function explicitGiftPatch(text, state, shoppingText) {
   const occasion = occasionReply(text);
   if (occasion) return { occasion };
   const shopping = shoppingText?.(text);
-  if (!shopping && !/(?:명절|설날|추석|한가위)(?:에)?\s*(?:(?:드릴|줄|드리는|주는)\s+)?선물/.test(text)) return null;
+  if (!shopping && !/(?:명절|설날|추석|한가위|생일|생신)(?:에)?\s*(?:(?:드릴|줄|드리는|주는)\s+)?선물/.test(text)) return null;
   const parsed = parseConditions(shopping ?? text, engineState(state));
   const patch = parsed.patch;
   if (parsed.unresolved || parsed.questions.length || parsed.limitations?.length || patch.quantity !== undefined ||

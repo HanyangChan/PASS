@@ -257,6 +257,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   take(/(\d{4})[-년]\s*(\d{1,2})[-월]\s*(\d{1,2})(?:일)?(?:까지)?/g,(_,y,m,d)=>{patch.delivery_by=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;});
   take(/배송일\s*조건\s*취소/g,()=>{patch.delivery_by=null;});
   // Only recognized filler may disappear. Unconsumed text triggers the LLM/clarification route.
+  take(/선물(?:을)?\s*(?:주|드리)(?:려고\s*해(?:요)?|고\s*싶어(?:요)?)(?=$|[\s,.!?])/g);
   rest=rest.replace(/(?:줄|드릴|할)\s*(?:거야|거예요|거에요|건데|게요)|안쪽(?:으로)?|안으로|내로|미만|정도|해\s*주세요|(?:(?:드릴|줄|드리는|주는)\s+)?선물(?:로)?|추천해주세요|추천해줘|추천|골라줘|찾아줘|상품|예산(?:은|이)?|이하|이내|상한|으로|에게|한테|께|그리고|해줘|주세요|해주세요|변경(?:해\s*(?:줘|주세요))?|(?:바꿔|줄여|낮춰|올려|늘려|맞춰)\s*(?:줘|주세요)|수정|까지|부탁(?:해요|해|드려요|드립니다)|(?:사려|하려|드리려|주려)(?:고|는데)|찾고\s*있어|찾는\s*중|고민\s*중|뭐가\s*좋을까|뭐\s*사지|어떤\s*게\s*좋을까|해\s*줘|요/g,'').replace(/[\s,.!?~]/g,'');
   // Words that carry no condition once the rest was understood: activity verbs after a product word
   // ("골프 치세요"), plain affect adjectives ("귀여운 인형") and soft endings ("6만원까지 괜찮아").
