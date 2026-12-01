@@ -5,7 +5,6 @@ import { PrototypeProvider } from '../PrototypeFlows';
 import { AuthProvider } from '../auth/AuthProvider';
 import { TextSizeProvider } from '../Typography';
 import { colors } from '../theme';
-// Phone-first: on the web the app stays a phone-width column centred in the window.
 export default function RootLayout() {
   return (
     <View style={styles.shell}>
@@ -18,6 +17,6 @@ export default function RootLayout() {
   );
 }
 const styles = StyleSheet.create({
-  shell: { flex: 1, backgroundColor: colors.segment, alignItems: 'center' },
+  shell: { flex: 1, backgroundColor: colors.background, alignItems: 'center' },
   app: { flex: 1, width: '100%', backgroundColor: colors.background, ...(Platform.OS === 'web' ? { maxWidth: 480 } : {}) },
 });

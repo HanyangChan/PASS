@@ -61,7 +61,7 @@ import {
 } from 'lucide-react-native';
 import SearchIcon from './assets/figma/search.svg';
 import FilterIcon from './assets/figma/filter.svg';
-import { colors as c, fonts as f, radius as r } from './src/theme';
+import { colors as c, fonts as f } from './src/theme';
 import { LargeTextSwitch, Text, TextInput, useLargeText } from './src/Typography';
 import { CalendarScreen, ddayLabel, eventKindMeta } from './src/CalendarScreen';
 import { ChatTools } from './src/ChatTools';
@@ -70,7 +70,7 @@ import { AgentModeControl, AgentModeStatus, AgentModeToggle } from './src/AgentM
 import type { ChatAgentMode } from './src/chatAgentModes';
 import { AttachmentPicker } from './src/AttachmentPicker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { memoryContext, recipientsInText, personalizeSession, emptyPersonalization, assertSameRecipient, protectRememberedAllergies, rememberTurn, createPersonalizationRepository, createCloudPersonalization } from './src/services/personalization';
+import { memoryContext, personalizeSession, emptyPersonalization, assertSameRecipient, protectRememberedAllergies, rememberTurn, createPersonalizationRepository, createCloudPersonalization } from './src/services/personalization';
 import { usePersonalization } from './src/usePersonalization';
 import { useAuth } from './src/auth/AuthProvider';
 import { categoryNames, Gift, rankingOccasionOptions, rankingRecipientOptions, rankGifts, selectGifts } from './src/catalog';
@@ -130,11 +130,10 @@ const homeCategories = [
   { label: '직장', Icon: Briefcase },
   { label: '감사', Icon: HandHeart },
 ];
-// One strong action per view; repeated or secondary actions use the soft tone.
-function Button({ label, onPress, soft = false }: { label: string; onPress: () => void; soft?: boolean }) {
+function Button({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s.button, soft && s.softButton, pressed && s.pressed]}>
-      <Text style={[s.buttonText, soft && s.softButtonText]}>{label}</Text>
+    <Pressable accessibilityRole="button" onPress={onPress} style={s.button}>
+      <Text style={s.buttonText}>{label}</Text>
     </Pressable>
   );
 }
@@ -188,6 +187,7 @@ export function AppContent({
     recommendation,
     chatPending,
     pendingText,
+    pendingNotes,
     agentMode,
     changeAgentMode,
     agentConnected,
@@ -351,7 +351,8 @@ export function AppContent({
   const removeEvent = (id: string) =>
     setEvents((old) => old.filter((e) => e.id !== id));
   const upcomingEvents = upcomingWithin(events, 7);
-  const { question, result, comparison } = recommendation?.key === JSON.stringify(session) ? recommendation.view : chatService.view(session);
+  const displayedRecommendation = recommendation?.key === JSON.stringify(session) ? recommendation : null;
+  const { question, result, comparison } = displayedRecommendation?.view ?? chatService.view(session);
   const toGift = (product: Parameters<typeof chatService.toGift>[0]): Gift =>
     chatService.toGift(product, session.state);
   const send = (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession) => {
@@ -483,36 +484,6 @@ export function AppContent({
         <ActivityIndicator color={c.primary} />
       </View>
     );
-  // Current picks with the grounds PASS used, scrolled sideways under the chat.
-  const recommendationPicks = () => restoredRecommendations === null && !question.key && result.items.length > 0 ? (
-    <>
-      <ChoiceSummary conditions={session.state} notes={memoryNotes(memory.data, session.state.recipients)} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chatCards}>
-        {result.items.map((p: any, i: number) => {
-          const g = toGift(p);
-          const reason = cardReason(p, session.state);
-          return <View key={g.id} style={s.chatCard}>
-            <View style={s.chatCardHero}>
-              <GiftImage gift={g}/>
-              <Text style={s.rankBadge}>{i + 1}순위</Text>
-              <View style={s.cardRate}>{voteButtons(g, i + 1, p, reason)}</View>
-            </View>
-            <View style={s.chatCardBody}>
-              <Text numberOfLines={2} style={s.sectionTitle}>{g.name}</Text>
-              <Text style={s.chatCardPrice}>{won(g.price)}</Text>
-              {!largeText && (
-                <>
-                  <Text style={s.small}>{g.shippingIncluded ? '배송비 포함' : '상품값 기준'}</Text>
-                  <Text numberOfLines={2} style={s.cardReason}>{reason}</Text>
-                </>
-              )}
-              <Button soft label="자세히 보기" onPress={() => open(g)}/>
-            </View>
-          </View>;
-        })}
-      </ScrollView>
-    </>
-  ) : null;
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
       <StatusBar style="dark" />
@@ -652,7 +623,6 @@ export function AppContent({
                 />
               </View>
               <Button
-                soft
                 label={liked(detail) ? '찜 해제' : '찜하기'}
                 onPress={() => save(detail)}
               />
@@ -754,7 +724,7 @@ export function AppContent({
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => chat()}
-                    style={({ pressed }) => [s.button, pressed && s.pressed]}
+                    style={s.button}
                   >
                     <Sparkles size={16} color={c.white} />
                     <Text style={s.buttonText}>AI 선물 추천받기</Text>
@@ -987,13 +957,41 @@ export function AppContent({
                       inputRef.current?.focus();
                     }}/>
                   </View>}
-                  {recommendationPicks()}
+                  {restoredRecommendations === null && !question.key && result.items.length > 0 && (
+                    <>
+                      <ChoiceSummary
+                        conditions={displayedRecommendation?.conditions ?? session.state}
+                        notes={displayedRecommendation?.notes ?? []}
+                        items={result.items}
+                      />
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chatCards}>
+                        {result.items.map((p: any, i: number) => {
+                          const g = toGift(p);
+                          const reason = cardReason(p, session.state);
+                          return <View key={g.id} style={s.chatCard}>
+                            <View style={s.chatCardHero}>
+                              <GiftImage gift={g}/>
+                              <Text style={s.rankBadge}>{i + 1}순위</Text>
+                              <View style={s.cardRate}>{voteButtons(g, i + 1, p, reason)}</View>
+                            </View>
+                            <View style={s.chatCardBody}>
+                              <Text numberOfLines={2} style={s.sectionTitle}>{g.name}</Text>
+                              <Text style={s.chatCardPrice}>{won(g.price)}</Text>
+                              {!largeText && (
+                                <>
+                                  <Text style={s.small}>{g.shippingIncluded ? '배송비 포함' : '상품값 기준'}</Text>
+                                  <Text numberOfLines={2} style={s.cardReason}>{reason}</Text>
+                                </>
+                              )}
+                              <Button label="자세히 보기" onPress={() => open(g)}/>
+                            </View>
+                          </View>;
+                        })}
+                      </ScrollView>
+                    </>
+                  )}
                   {chatPending && !!pendingText && <Text style={s.user}>{pendingText}</Text>}
-                  {chatPending && (() => {
-                    const said = recipientsInText(pendingText, memory.data.persons.map(p => p.name));
-                    const who = said.length === 1 ? said : session.state.recipients;
-                    return <ThinkingSteps text={pendingText} recipients={who} notes={memoryNotes(memory.data, who)} />;
-                  })()}
+                  {chatPending && <ThinkingSteps text={pendingText} notes={pendingNotes} />}
                 </ScrollView>
                 <View style={s.inputArea}>
                   {!surveyMode && hideNavigation && (
@@ -1334,10 +1332,17 @@ function usePassState() {
     [allSaved, setAllSaved] = useState(false),
     [allRecent, setAllRecent] = useState(false);
   const serverChat = useMemo(() => owner && supabase && chatEndpoint ? createServerChatService(chatEndpoint, supabase.auth, owner, fetch, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current, rememberedFor) : null, [owner, rememberedFor]);
-  const [recommendation, setRecommendation] = useState<{ key: string; view: ReturnType<typeof chatService.view>; agentMode: ServerChatAgentMode; mode: string } | null>(null);
+  const [recommendation, setRecommendation] = useState<{
+    key: string;
+    view: ReturnType<typeof chatService.view>;
+    conditions: ChatSession['state'];
+    notes: string[];
+    agentMode: ServerChatAgentMode | 'local';
+    mode: string;
+  } | null>(null);
   const [chatPending, setChatPending] = useState(false);
-  // The message being sent, shown as the user's bubble above the loading dots until the reply lands.
   const [pendingText, setPendingText] = useState('');
+  const [pendingNotes, setPendingNotes] = useState<string[]>([]);
   const [agentMode, setAgentMode] = useState<ChatAgentMode>('a-router');
   const [chatError, setChatError] = useState(chatConfigurationError);
   const [cardFeedback, setCardFeedback] = useState<CardFeedback[]>([]);
@@ -1366,21 +1371,34 @@ function usePassState() {
           : null;
       const requestSession = personalized?.session ?? baseSession;
       const requestPatch = patch?.recipients ? { ...patch, recipients: requestSession.state.recipients } : patch;
+      setPendingNotes(memoryNotes(remembered, requestSession.state));
       const turn = serverChat
         ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, requestMode)
           : operation === 'conditions' ? await serverChat.updateConditions(requestSession, requestPatch!, clearIssues, controller.signal, requestMode)
           : await serverChat.view(baseSession, controller.signal, requestMode)
         : operation === 'turn' ? await chatService.send(requestSession, text, baseMessages) : chatService.updateConditions(requestSession, requestPatch ?? {}, clearIssues);
       assertSameRecipient(requestSession, turn.session);
+      const rankedConditions = turn.session.state;
       // A reply can never drop a remembered allergy; the next view is ranked from the protected state.
       if (remembered.persons.length) turn.session = protectRememberedAllergies(turn.session, remembered);
       // A newer revision (new chat / another send) superseded this one; drop the result without
       // treating it as a failure, so the caller doesn't restore this request's stale draft text.
       if (chatFlight.current.revision !== revision) return null;
+      const serverResult = 'view' in turn ? turn : null;
+      const view = serverResult?.view ?? chatService.view(turn.session);
+      const conditions = serverResult ? rankedConditions : turn.session.state;
+      setRecommendation({
+        key: JSON.stringify(turn.session),
+        view,
+        conditions,
+        notes: memoryNotes(remembered, conditions, view.result.items),
+        agentMode: serverResult ? requestMode : 'local',
+        mode: serverResult?.mode ?? 'local',
+      });
       setRestoredRecommendations(null);
       if (operation === 'view' && JSON.stringify(turn.session) !== JSON.stringify(baseSession)) setSession(turn.session);
       if (operation !== 'view') {
-        const result = 'view' in turn ? turn.view.result : chatService.view(turn.session).result;
+        const { result } = view;
         if (result.items.length) {
           setChatRecommendations(result.items.slice(0, HISTORY_RECOMMENDATION_LIMIT)
             .map(product => chatService.toGift(product, turn.session.state)));
@@ -1393,14 +1411,18 @@ function usePassState() {
         const confirmed = turn.session;
         void memory.update(old => rememberTurn(old, baseSession, confirmed, new Date().toISOString(), randomUUID));
       }
-      if ('view' in turn) setRecommendation({ key: JSON.stringify(turn.session), view: turn.view, agentMode: requestMode, mode: turn.mode });
       return true;
     } catch (error) {
       if (chatFlight.current.revision !== revision) return null;
       setChatError((error as Error).message || '추천 요청에 실패했어요. 다시 보내주세요.');
       return false;
     } finally {
-      if (chatFlight.current.revision === revision) { chatFlight.current.controller = null; setChatPending(false); setPendingText(''); }
+      if (chatFlight.current.revision === revision) {
+        chatFlight.current.controller = null;
+        setChatPending(false);
+        setPendingText('');
+        setPendingNotes([]);
+      }
     }
   };
   const changeFeedbackEnabled = async (enabled: boolean) => {
@@ -1485,7 +1507,7 @@ function usePassState() {
     resumedGuestId.current = null; setRestoredRecommendations(null);
     cardFeedbackRef.current = []; setCardFeedback([]); cloud.current?.setFeedback([]); guestSession.current = randomUUID();
     chatFlight.current.revision++; chatFlight.current.controller?.abort(); chatFlight.current.controller = null;
-    setChatPending(false); setPendingText(''); setChatError(''); setRecommendation(null); setChatRecommendations(undefined);
+    setChatPending(false); setPendingText(''); setPendingNotes([]); setChatError(''); setRecommendation(null); setChatRecommendations(undefined);
     const next = chatService.createSession();
     setSession(next); setMessages([]);
     return next;
@@ -1630,6 +1652,7 @@ function usePassState() {
     recommendation,
     chatPending,
     pendingText,
+    pendingNotes,
     agentMode,
     changeAgentMode,
     agentConnected: Boolean(serverChat),
@@ -1739,9 +1762,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  title: { fontFamily: f.bold, fontSize: 22, lineHeight: 30, letterSpacing: -0.4, color: c.text },
-  pageHeading: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 16, gap: 4 },
-  pageTitle: { fontFamily: f.bold, fontSize: 26, lineHeight: 36, letterSpacing: -0.6, color: c.text },
+  title: { fontFamily: f.bold, fontSize: 22, lineHeight: 31, color: c.text },
+  pageHeading: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 14, gap: 2 },
+  pageTitle: { fontFamily: f.bold, fontSize: 27, lineHeight: 37, color: c.text },
   actionText: { color: c.primary, fontFamily: f.bold, fontSize: 13 },
   featureIcon: { width: 44, height: 44, backgroundColor: c.tint, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   iconButton: {
@@ -1764,9 +1787,19 @@ const s = StyleSheet.create({
     lineHeight: 18,
     color: c.muted,
   },
-  subtitle: { fontFamily: f.regular, fontSize: 15, lineHeight: 23, color: c.muted },
+  subtitle: {
+    fontFamily: f.regular,
+    fontSize: 14,
+    lineHeight: 22,
+    color: c.muted,
+  },
   bold: { fontFamily: f.bold, color: c.text },
-  sectionTitle: { fontFamily: f.bold, fontSize: 18, lineHeight: 26, letterSpacing: -0.3, color: c.text },
+  sectionTitle: {
+    fontFamily: f.bold,
+    fontSize: 17,
+    lineHeight: 24,
+    color: c.text,
+  },
   empty: {
     paddingHorizontal: 20,
     paddingVertical: 20,
@@ -1775,14 +1808,35 @@ const s = StyleSheet.create({
     lineHeight: 22,
     color: c.muted,
   },
-  button: { minHeight: 56, paddingHorizontal: 20, borderRadius: r.card, backgroundColor: c.primary, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { fontFamily: f.bold, fontSize: 17, letterSpacing: -0.2, color: c.white },
+  button: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: c.primary,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonText: { fontFamily: f.bold, fontSize: 14, color: c.white },
   disabled: { backgroundColor: c.segment },
   horizontal: { paddingHorizontal: 20, gap: 12 },
   sourceLink: { color: c.primary, fontFamily: f.medium, fontSize: 14, paddingVertical: 8 },
   catalogBanner: { backgroundColor: '#FEF2F2', paddingVertical: 8, paddingHorizontal: 16 },
   catalogBannerText: { color: '#B91C1C', fontFamily: f.medium, fontSize: 13, textAlign: 'center' },
-  brandHeader: { ...(Platform.OS === 'web' ? { userSelect: 'none' } : {}), paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12, backgroundColor: c.background, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  brandHeader: {
+    ...(Platform.OS === 'web' ? { userSelect: 'none' } : {}),
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 16,
+    backgroundColor: c.white,
+    borderBottomWidth: 1,
+    borderColor: c.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandIcon: {
     width: 36,
@@ -1793,37 +1847,123 @@ const s = StyleSheet.create({
     borderRadius: 12,
   },
   logo: { fontFamily: f.bold, fontSize: 20, letterSpacing: 2, color: c.text },
-  profile: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: c.white },
-  greeting: { marginHorizontal: 12, paddingHorizontal: 20, paddingTop: 28, paddingBottom: 20, borderRadius: r.section, backgroundColor: c.white },
-  headline: { fontFamily: f.bold, fontSize: 28, lineHeight: 38, letterSpacing: -0.8, color: c.text, marginTop: 6, marginBottom: 24 },
-  homeSection: { marginHorizontal: 12, marginTop: 12, paddingTop: 22, paddingBottom: 20, borderRadius: r.section, backgroundColor: c.white, overflow: 'hidden' },
-  eventBanner: { marginHorizontal: 12, marginTop: 12, padding: 18, borderRadius: r.section, backgroundColor: c.white, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  profile: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: c.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: c.segment,
+  },
+  greeting: {
+    marginHorizontal: 12,
+    borderRadius: 20,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    backgroundColor: c.white,
+  },
+  headline: {
+    fontFamily: f.bold,
+    fontSize: 24,
+    lineHeight: 32,
+    color: c.text,
+    marginTop: 4,
+    marginBottom: 20,
+  },
+  homeSection: {
+    marginHorizontal: 12,
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: c.white,
+    paddingTop: 20,
+    paddingBottom: 20,
+    marginTop: 8,
+  },
+  eventBanner: {
+    marginHorizontal: 20,
+    marginTop: 4,
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: c.tint,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   eventBannerEmoji: { fontSize: 20 },
-  eventBannerText: { fontFamily: f.bold, fontSize: 15, lineHeight: 22, color: c.text },
-  categoryGrid: { paddingHorizontal: 12, flexDirection: 'row', flexWrap: 'wrap', rowGap: 16 },
-  category: { width: '25%', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 4, borderRadius: r.control },
-  categoryIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.segment },
-  categoryLabel: { fontFamily: f.medium, fontSize: 14, color: c.text },
-  accountSection: { backgroundColor: c.white, borderRadius: r.section, marginHorizontal: 12, marginTop: 12, paddingVertical: 20 },
-  segment: { marginHorizontal: 20, marginBottom: 12, minHeight: 44, backgroundColor: c.segment, borderRadius: r.control, padding: 4, flexDirection: 'row' },
-  segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
-  segmentSelected: { backgroundColor: c.white, ...(Platform.OS === 'web' ? { boxShadow: '0 1px 3px rgba(25,31,40,0.08)' } : { elevation: 1 }) },
-  segmentText: { fontFamily: f.medium, fontSize: 15, color: c.muted },
-  sectionHeader: { marginHorizontal: 20, marginTop: 4, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  eventBannerText: { fontFamily: f.medium, fontSize: 14, color: c.text },
+  categoryGrid: {
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  category: {
+    width: '22%',
+    flexGrow: 1,
+    flexBasis: '20%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    backgroundColor: c.segment,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 12,
+  },
+  categoryIcon: { height: 30, justifyContent: 'center' },
+  categoryLabel: { fontFamily: f.medium, fontSize: 12, color: c.text },
+  accountSection: {
+    backgroundColor: c.white,
+    borderRadius: 20,
+    marginHorizontal: 16,
+    marginTop: 14,
+    paddingVertical: 14,
+  },
+  segment: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    minHeight: 48,
+    backgroundColor: c.segment,
+    borderRadius: 12,
+    padding: 3,
+    flexDirection: 'row',
+  },
+  segmentItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 9,
+  },
+  segmentSelected: { backgroundColor: c.tint, borderWidth: 1, borderColor: c.primary },
+  segmentText: { fontFamily: f.medium, fontSize: 14, color: c.muted },
+  sectionHeader: {
+    marginHorizontal: 16,
+    marginTop: 9,
+    marginBottom: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   sort: { minHeight: 44, flexDirection: 'row', gap: 4, alignItems: 'center' },
-  rankingToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 12 },
-  searchField: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, minHeight: 48, borderRadius: r.control, backgroundColor: c.white },
+  rankingToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 10 },
+  searchField: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 48, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: c.white },
   searchText: { minWidth: 0, minHeight: 44, color: c.text, fontFamily: f.regular, fontSize: 14 },
-  filterButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: r.control, backgroundColor: c.white },
-  filterReset: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: r.control, backgroundColor: c.segment },
+  filterButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: c.white },
+  filterReset: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: c.border, borderRadius: 12 },
   filterActive: { backgroundColor: c.tint, borderColor: c.primary },
   appliedFilters: { flexWrap: 'wrap', flexDirection: 'row', gap: 6, marginHorizontal: 16, marginBottom: 10 },
-  emptyCard: { backgroundColor: c.white, borderRadius: r.card, alignItems: 'center', padding: 20, marginHorizontal: 20 },
+  emptyCard: { backgroundColor: c.white, borderWidth: 1, borderColor: c.border, borderRadius: 16, alignItems: 'center', padding: 14, marginHorizontal: 16 },
   navigationFrame: { overflow: 'hidden', flexShrink: 0 },
-  pressed: { transform: [{ scale: 0.97 }], opacity: 0.9 },
-  softButton: { minHeight: 48, backgroundColor: c.tint },
-  softButtonText: { color: c.primary, fontSize: 15 },
-  navigation: { flexShrink: 0, flexDirection: 'row', backgroundColor: c.white, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border },
+  navigation: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    backgroundColor: c.white,
+    borderTopWidth: 1,
+    borderColor: c.border,
+  },
   navItem: {
     flex: 1,
     minHeight: navItemHeight,
@@ -1832,8 +1972,8 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
-  navText: { fontFamily: f.medium, fontSize: 11, color: c.muted },
-  active: { color: c.primary, fontFamily: f.bold },
+  navText: { fontFamily: f.medium, fontSize: 12, color: c.muted },
+  active: { color: c.primary },
   navIndicator: {
     position: 'absolute',
     bottom: 0,
@@ -1842,10 +1982,42 @@ const s = StyleSheet.create({
     backgroundColor: c.primary,
     borderRadius: 2,
   },
-  chat: { paddingVertical: 20, gap: 14 },
-  assistant: { alignSelf: 'flex-start', maxWidth: '88%', marginHorizontal: 16, paddingHorizontal: 18, paddingVertical: 14, borderRadius: 20, borderTopLeftRadius: 6, backgroundColor: c.white, color: c.text, fontFamily: f.regular, fontSize: 15, lineHeight: 24 },
-  user: { alignSelf: 'flex-end', maxWidth: '80%', marginHorizontal: 16, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 20, borderTopRightRadius: 6, backgroundColor: c.primary, color: c.white, fontFamily: f.medium, fontSize: 15, lineHeight: 24 },
-  inputArea: { backgroundColor: c.white, paddingTop: 10, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border },
+  chat: { paddingVertical: 16, gap: 16 },
+  assistant: {
+    marginHorizontal: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderTopLeftRadius: 4,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.white,
+    color: c.text,
+    fontFamily: f.regular,
+    fontSize: 14,
+    lineHeight: 23,
+  },
+  user: {
+    alignSelf: 'flex-end',
+    maxWidth: '80%',
+    marginHorizontal: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderTopRightRadius: 4,
+    backgroundColor: c.primary,
+    color: c.white,
+    fontFamily: f.regular,
+    fontSize: 14,
+    lineHeight: 23,
+  },
+  inputArea: {
+    backgroundColor: c.background,
+    paddingTop: 12,
+    paddingBottom: 12,
+    borderTopWidth: 1,
+    borderColor: c.border,
+  },
   chipBar: { flexDirection: 'row', alignItems: 'center' },
   chips: {
     paddingHorizontal: 16,
@@ -1860,9 +2032,27 @@ const s = StyleSheet.create({
     paddingTop: 12,
     gap: 10,
   },
-  input: { backgroundColor: 'transparent', paddingHorizontal: 18, paddingVertical: 12, color: c.text, fontFamily: f.regular, fontSize: 15, ...(Platform.OS === 'web' ? { outlineStyle: 'solid' as const, outlineWidth: 0, outlineColor: 'transparent' } : {}), maxHeight: 120, minHeight: 48 },
+  input: {
+    backgroundColor: c.white,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    color: c.text,
+    fontFamily: f.regular,
+    fontSize: 14,
+    ...(Platform.OS === 'web' ? { outlineStyle: 'solid' as const, outlineWidth: 0, outlineColor: 'transparent' } : {}),
+    maxHeight: 120,
+    minHeight: 44,
+  },
   inputDisabled: { color: c.muted },
-  send: { width: 48, height: 48, borderRadius: 24, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  send: {
+    width: 44,
+    height: 44,
+    borderRadius: 24,
+    backgroundColor: c.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   reset: { padding: 8, minHeight: 44, justifyContent: 'center' },
   conditionStrip: {
     paddingHorizontal: 20,
@@ -1870,21 +2060,21 @@ const s = StyleSheet.create({
     backgroundColor: c.tint,
   },
   attach: { width: 40, height: 44, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: c.segment, flexShrink: 0 },
-  inputShell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', backgroundColor: c.segment, borderWidth: 1, borderColor: c.segment, borderRadius: 24, overflow: 'hidden' },
-  inputShellFocused: { borderColor: c.primary, backgroundColor: c.white },
+  inputShell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', backgroundColor: c.white, borderWidth: 1, borderColor: c.border, borderRadius: 26, overflow: 'hidden' },
+  inputShellFocused: { borderColor: c.primary },
   attachmentRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 8 },
   attachmentChip: { borderWidth: 1, borderColor: c.border, backgroundColor: c.white, borderRadius: 12, padding: 10 },
-  noMatches: { marginHorizontal: 16, padding: 20, backgroundColor: c.white, borderRadius: r.section, gap: 12 },
+  noMatches: { marginHorizontal: 16, padding: 16, backgroundColor: c.white, borderRadius: 16, gap: 12 },
   chatCards: { paddingHorizontal: 16, gap: 12, alignItems: 'stretch' },
-  chatCard: { width: 256, backgroundColor: c.white, borderRadius: 20, overflow: 'hidden' },
-  chatCardHero: { height: 120, backgroundColor: c.image, alignItems: 'center', justifyContent: 'center' },
-  rankBadge: { position: 'absolute', top: 10, left: 10, backgroundColor: c.text, color: c.white, fontFamily: f.bold, fontSize: 12, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden' },
+  chatCard: { width: 248, backgroundColor: c.white, borderWidth: 1, borderColor: c.border, borderRadius: 16, overflow: 'hidden' },
+  chatCardHero: { height: 92, backgroundColor: c.image, alignItems: 'center', justifyContent: 'center' },
+  rankBadge: { position: 'absolute', top: 8, left: 8, backgroundColor: c.primary, color: c.white, fontFamily: f.bold, fontSize: 12, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   cardRate: { position: 'absolute', top: 2, right: 4 },
   unavailableVote: { opacity: 0.45 },
   cardRateButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  chatCardBody: { padding: 16, gap: 6 },
-  cardReason: { fontSize: 13, lineHeight: 19, color: c.muted },
-  chatCardPrice: { fontFamily: f.bold, fontSize: 20, letterSpacing: -0.4, color: c.text },
+  chatCardBody: { padding: 14, gap: 8 },
+  cardReason: { fontSize: 12, color: c.muted },
+  chatCardPrice: { fontFamily: f.bold, fontSize: 20, color: c.text },
   hero: { height: 256, backgroundColor: c.image },
   heroImage: { width: '100%', height: 256 },
   heroPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -1940,7 +2130,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  myIntro: { marginHorizontal: 12, padding: 20, gap: 14, backgroundColor: c.white, borderRadius: r.section },
+  myIntro: { marginHorizontal: 16, padding: 14, gap: 12, backgroundColor: c.white, borderRadius: 20 },
   recordLink: { flexDirection: 'row', minHeight: 44, gap: 8, alignItems: 'center', paddingHorizontal: 10, borderRadius: 11, backgroundColor: c.background },
   help: {
     paddingHorizontal: 20,
