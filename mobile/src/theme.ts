@@ -20,5 +20,3 @@ export const fonts = {
 };
 // Three radii, by size: page sections, cards inside them, controls.
 export const radius = { section: 24, card: 16, control: 12 };
-// At this width the bottom tab bar becomes a side menu and pages use the extra room.
-export const WIDE = 768;

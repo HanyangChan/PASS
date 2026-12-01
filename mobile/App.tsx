@@ -26,7 +26,6 @@ import {
   StyleSheet,
   type TextInput as NativeTextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -62,7 +61,7 @@ import {
 } from 'lucide-react-native';
 import SearchIcon from './assets/figma/search.svg';
 import FilterIcon from './assets/figma/filter.svg';
-import { colors as c, fonts as f, radius as r, WIDE } from './src/theme';
+import { colors as c, fonts as f, radius as r } from './src/theme';
 import { LargeTextSwitch, Text, TextInput, useLargeText } from './src/Typography';
 import { CalendarScreen, ddayLabel, eventKindMeta } from './src/CalendarScreen';
 import { ChatTools } from './src/ChatTools';
@@ -162,8 +161,6 @@ export function AppContent({
 }) {
   const state = useContext(PassContext);
   const largeText = useLargeText();
-  // Wide windows: side menu instead of bottom tabs, and pages use the extra width.
-  const wide = useWindowDimensions().width >= WIDE;
   if (!state) throw new Error('PassProvider is required');
   const {
     screen: baseScreen,
@@ -429,9 +426,8 @@ export function AppContent({
       );
     });
   };
-  // Wide windows lay product cards out two to a row; phones keep one column.
-  const cards = (gifts: Gift[], ranked = false, rateable = false, hideDetails = false) => {
-    const list = gifts.map((g, i) => (
+  const cards = (gifts: Gift[], ranked = false, rateable = false, hideDetails = false) =>
+    gifts.map((g, i) => (
       <GiftCard
         key={g.id}
         gift={g}
@@ -443,8 +439,6 @@ export function AppContent({
         actions={rateable ? voteButtons(g, i + 1, catalogProducts.find(product => product.id === g.id)) : undefined}
       />
     ));
-    return wide ? <View style={s.cardGrid}>{list.map(card => <View key={card.key} style={s.cardCell}>{card}</View>)}</View> : list;
-  };
   const tiles = (gifts: Gift[]) => (
     <ScrollView
       horizontal
@@ -489,16 +483,15 @@ export function AppContent({
         <ActivityIndicator color={c.primary} />
       </View>
     );
-  // Current picks with the grounds used. Phones scroll them sideways under the chat; wide windows
-  // stack them in a column beside the chat.
-  const recommendationPicks = (column: boolean) => restoredRecommendations === null && !question.key && result.items.length > 0 ? (
+  // Current picks with the grounds PASS used, scrolled sideways under the chat.
+  const recommendationPicks = () => restoredRecommendations === null && !question.key && result.items.length > 0 ? (
     <>
       <ChoiceSummary conditions={session.state} notes={memoryNotes(memory.data, session.state.recipients)} />
-      <ScrollView horizontal={!column} scrollEnabled={!column} showsHorizontalScrollIndicator={false} contentContainerStyle={column ? s.chatCardsColumn : s.chatCards}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chatCards}>
         {result.items.map((p: any, i: number) => {
           const g = toGift(p);
           const reason = cardReason(p, session.state);
-          return <View key={g.id} style={[s.chatCard, column && s.chatCardColumn]}>
+          return <View key={g.id} style={s.chatCard}>
             <View style={s.chatCardHero}>
               <GiftImage gift={g}/>
               <Text style={s.rankBadge}>{i + 1}순위</Text>
@@ -736,32 +729,13 @@ export function AppContent({
             </ScrollView>
           </>
         ) : (
-          <View style={wide ? s.wideShell : s.flex}>
-            {wide && (
-              <View style={s.sideNav}>
-                <View style={s.sideBrand}><PassBrand /></View>
-                {nav.map(({ key, label, Icon }) => (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: screen === key }}
-                    onPress={() => navigate(key)}
-                    style={({ pressed }) => [s.sideItem, screen === key && s.sideItemActive, pressed && s.pressed]}
-                  >
-                    <Icon size={20} color={screen === key ? c.primary : c.muted} />
-                    <Text style={[s.sideLabel, screen === key && s.active]}>{label}</Text>
-                  </Pressable>
-                ))}
-                <View style={s.sideFooter}><LargeTextSwitch /></View>
-              </View>
-            )}
-            <View style={[s.flex, wide && s.wideMain]}>
+          <>
             {screen === 'home' ? (
               <ScrollView style={s.flex} contentContainerStyle={s.bottom}>
                 <View style={s.brandHeader}>
-                  {wide ? <View /> : <PassBrand />}
+                  <PassBrand />
                   <View style={s.row}>
-                    {!wide && <LargeTextSwitch />}
+                    <LargeTextSwitch />
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={loggedIn ? '마이 페이지 열기' : '로그인하기'}
@@ -780,7 +754,7 @@ export function AppContent({
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => chat()}
-                    style={({ pressed }) => [s.button, wide && s.wideCta, pressed && s.pressed]}
+                    style={({ pressed }) => [s.button, pressed && s.pressed]}
                   >
                     <Sparkles size={16} color={c.white} />
                     <Text style={s.buttonText}>AI 선물 추천받기</Text>
@@ -953,7 +927,7 @@ export function AppContent({
             ) : screen === 'chat' ? (
               <>
                 <View style={s.brandHeader}>
-                  {wide ? <View /> : <PassBrand />}
+                  <PassBrand />
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
@@ -974,7 +948,6 @@ export function AppContent({
                   if (applied) setComparisonId(null);
                   return applied;
                 }} />
-                <View style={[s.flex, wide && s.chatSplit]}>
                 <ScrollView
                   ref={chatRef}
                   style={s.flex}
@@ -1014,7 +987,7 @@ export function AppContent({
                       inputRef.current?.focus();
                     }}/>
                   </View>}
-                  {!wide && recommendationPicks(false)}
+                  {recommendationPicks()}
                   {chatPending && !!pendingText && <Text style={s.user}>{pendingText}</Text>}
                   {chatPending && (() => {
                     const said = recipientsInText(pendingText, memory.data.persons.map(p => p.name));
@@ -1022,13 +995,6 @@ export function AppContent({
                     return <ThinkingSteps text={pendingText} recipients={who} notes={memoryNotes(memory.data, who)} />;
                   })()}
                 </ScrollView>
-                {wide && (
-                  <ScrollView style={s.chatAside} contentContainerStyle={s.chatAsideContent}>
-                    <Text style={s.asideTitle}>추천</Text>
-                    {recommendationPicks(true) ?? <Text style={s.subtitle}>받는 분과 예산을 말하면 추천과 고른 이유가 여기에 나타나요.</Text>}
-                  </ScrollView>
-                )}
-                </View>
                 <View style={s.inputArea}>
                   {!surveyMode && hideNavigation && (
                     <Pressable
@@ -1192,8 +1158,7 @@ export function AppContent({
                 </View>
               </ScrollView>
             )}
-            </View>
-            {!wide && <Animated.View
+            <Animated.View
               accessibilityElementsHidden={hideNavigation}
               importantForAccessibility={hideNavigation ? 'no-hide-descendants' : 'auto'}
               aria-hidden={hideNavigation || undefined}
@@ -1226,8 +1191,8 @@ export function AppContent({
                   </Pressable>
                 ))}
               </View>
-            </Animated.View>}
-          </View>
+            </Animated.View>
+          </>
         )}
       </KeyboardAvoidingView>
       <Modal
@@ -1855,22 +1820,8 @@ const s = StyleSheet.create({
   appliedFilters: { flexWrap: 'wrap', flexDirection: 'row', gap: 6, marginHorizontal: 16, marginBottom: 10 },
   emptyCard: { backgroundColor: c.white, borderRadius: r.card, alignItems: 'center', padding: 20, marginHorizontal: 20 },
   navigationFrame: { overflow: 'hidden', flexShrink: 0 },
-  wideShell: { flex: 1, flexDirection: 'row' },
-  wideMain: { minWidth: 0 },
-  sideNav: { width: 232, paddingHorizontal: 16, paddingVertical: 24, gap: 4, backgroundColor: c.white, borderRightWidth: 1, borderColor: c.border },
-  sideBrand: { paddingHorizontal: 8, paddingBottom: 24 },
-  sideItem: { minHeight: 48, paddingHorizontal: 14, borderRadius: r.control, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  sideItemActive: { backgroundColor: c.tint },
-  sideLabel: { fontFamily: f.medium, fontSize: 16, color: c.muted },
-  sideFooter: { marginTop: 'auto', paddingHorizontal: 8 },
   pressed: { transform: [{ scale: 0.97 }], opacity: 0.9 },
   softButton: { minHeight: 48, backgroundColor: c.tint },
-  chatSplit: { flexDirection: 'row' },
-  chatAside: { width: 360, flexGrow: 0, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: c.border },
-  chatAsideContent: { paddingVertical: 20, gap: 12 },
-  asideTitle: { marginHorizontal: 16, fontFamily: f.bold, fontSize: 18, color: c.text },
-  chatCardsColumn: { paddingHorizontal: 16, gap: 12 },
-  chatCardColumn: { width: 'auto' },
   softButtonText: { color: c.primary, fontSize: 15 },
   navigation: { flexShrink: 0, flexDirection: 'row', backgroundColor: c.white, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border },
   navItem: {
@@ -1990,9 +1941,6 @@ const s = StyleSheet.create({
     gap: 12,
   },
   myIntro: { marginHorizontal: 12, padding: 20, gap: 14, backgroundColor: c.white, borderRadius: r.section },
-  cardGrid: { flexDirection: 'row', flexWrap: 'wrap' },
-  cardCell: { width: '50%' },
-  wideCta: { alignSelf: 'flex-start', minWidth: 320 },
   recordLink: { flexDirection: 'row', minHeight: 44, gap: 8, alignItems: 'center', paddingHorizontal: 10, borderRadius: 11, backgroundColor: c.background },
   help: {
     paddingHorizontal: 20,
