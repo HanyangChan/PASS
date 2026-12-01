@@ -17,23 +17,20 @@ PASS 앱은 A(규칙 우선), B(풀 에이전트), C(피드백 에이전트)를 
 서버가 요청을 분류하고 다음 동작을 결정한다. 단순한 ASIN·상품명·모델명 조회는 카탈로그 인덱스에서 처리한다. 명확한 추천 조건은 규칙으로 적용하고, 해석이 필요한 문장에만 실험 설정의 LLM을 한 번 호출해 조건 후보를 만든다. 정확 상품을 하나로 좁히기 어려우면 색상이나 모델명을 묻는다.
 
 ```mermaid
-flowchart TB
-  request(["PASS 앱 또는 웹"])
-  gate["채팅 API · 인증과 입력 검증"]
-  route{"규칙 우선 Router"}
-  index["ASIN·상품명·모델명 인덱스 조회"]
+flowchart LR
+  entry(["채팅 요청<br/>인증·입력 검증"])
+  route{"규칙 우선<br/>Router"}
+  index["상품 인덱스 조회<br/>ASIN·상품명·모델명"]
   rules["명확한 조건 파싱"]
-  interpret["LLM 1회 · 조건 후보 추출"]
-  check["조건과 조회 결과 검증"]
-  engine["공통 PASS 엔진 · 필터링과 정렬"]
-  answer(["추천 카드 또는 확인 질문"])
+  interpret["LLM 1회 호출<br/>조건 후보 추출"]
+  engine["공통 PASS 엔진<br/>검증·필터링·정렬"]
+  answer(["추천 카드<br/>또는 확인 질문"])
 
-  request --> gate --> route
-  route -->|단순한 정확 상품 조회| index --> check
-  route -->|규칙으로 해석 가능| rules --> check
-  route -->|추가 해석 필요| interpret --> check
-  check -->|상품과 조건 확인| engine --> answer
-  check -->|입력 또는 옵션 확인 필요| answer
+  entry --> route
+  route -->|정확 상품| index --> engine
+  route -->|해석 가능| rules --> engine
+  route -->|추가 해석| interpret --> engine
+  engine --> answer
 ```
 
 [A 실험 구현](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/api/router-agent.mjs)
@@ -43,22 +40,29 @@ flowchart TB
 단순한 정확 상품 요청은 인덱스로 처리한다. 일반 대화에서는 모델이 현재 조건과 최근 대화를 바탕으로 조건 변경, 상품 조회, 설명, 가상 예산 비교 또는 확인 질문을 선택한다. 서버는 허용된 도구와 인자를 검증하고, 필요할 때만 도구 결과를 모델에 돌려보낸다. 상품을 하나로 특정할 수 없으면 조건을 충족하는 확인 후보를 최대 3개 표시한다.
 
 ```mermaid
-flowchart TB
-  request(["PASS 앱 또는 웹"])
-  gate["채팅 API · 인증과 입력 검증"]
-  route{"단순한 정확 상품 조회인가?"}
-  index["공통 상품 인덱스 조회"]
-  actor["LLM · 다음 행동 선택"]
-  tools["서버 · 행동과 도구 인자 검증"]
-  engine["공통 PASS 엔진 · 조건 적용과 결과 생성"]
-  answer(["추천 카드 · 확인 질문과 후보 · 비교 또는 설명"])
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 24
+---
+flowchart LR
+  entry(["채팅 요청<br/>인증·입력 검증"])
+  route{"단순한 정확<br/>상품 조회인가?"}
+  index["상품 인덱스 조회<br/>조건에 맞는 결과 확인"]
+  answer(["추천 카드 · 확인 후보<br/>질문 · 비교 · 설명"])
 
-  request --> gate --> route
-  route -->|예| index --> engine
-  route -->|일반 대화| actor --> tools --> engine
-  engine -->|추가 행동 필요 · 호출 한도 내| actor
-  engine -->|결과 준비| answer
-  actor -->|질문 또는 대화 응답| answer
+  subgraph run["행동과 도구 실행"]
+    direction TB
+    actor["LLM · 다음 행동 선택"]
+    tools["서버 검증과 PASS 엔진<br/>조건 적용·도구 실행"]
+    actor -->|행동 제안| tools
+    tools -.->|필요하면 도구 결과 전달| actor
+  end
+
+  entry --> route
+  route -->|정확 조회| index --> answer
+  route -->|일반 대화| run --> answer
 ```
 
 [B 실험 구현](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/baseline/agents/full-chat/index.mjs)
@@ -70,33 +74,45 @@ C는 B와 같은 상품 인덱스와 추천 엔진을 사용한다. 수령인 �
 복구 근거가 있는 빈 일반 추천은 예산·납기·제외 조건을 유지한 채 한 번 다시 검색한다. 고난도 실험에서 정확 상품도 첫 조회에서 못 찾았거나 후보가 여러 개이거나 검토에서 옵션 불일치가 확인되면 단서를 바탕으로 최대 한 번 재검색한다. 상품을 하나로 구분하기 어려우면 확인 질문과 후보를 표시한다.
 
 ```mermaid
-flowchart TB
-  request(["PASS 앱 또는 웹"])
-  gate["채팅 API · 인증과 입력 검증"]
-  route{"단순한 정확 상품 조회인가?"}
-  index["공통 상품 인덱스 조회"]
-  actor["LLM · 다음 행동 선택"]
-  check{"행동 검토가 필요한가?"}
-  reviewer["검토 LLM · 행동당 최대 2회"]
-  engine["공통 PASS 엔진 · 조건 적용과 결과 생성"]
-  audit["요청 반영과 상품 근거 점검"]
-  retry{"첫 결과에서 재검색 근거가 확인됐는가?"}
-  search["제약을 유지하며 1회 재검색"]
-  repair["요청한 옵션으로 1회 재검색"]
-  answer(["추천 카드 · 확인 질문과 후보 · 비교 또는 설명"])
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 24
+---
+flowchart LR
+  entry(["채팅 요청<br/>인증·입력 검증"])
+  route{"단순한 정확<br/>상품 조회인가?"}
+  index["상품 인덱스 조회"]
+  answer(["추천 카드 · 확인 후보<br/>질문 · 비교 · 설명"])
 
-  request --> gate --> route
-  route -->|예| index --> engine
-  route -->|일반 대화| actor --> check
-  check -->|검토 필요| reviewer
-  reviewer -->|수정 근거| actor
-  reviewer -->|검토 통과| engine
-  check -->|서버에서 검증 가능| engine
-  engine -->|첫 검색 결과| retry
-  retry -->|예 · 실행 한도 내| search --> audit
-  retry -->|아니요| audit
-  audit -->|옵션 불일치 · 재검색 미실행| repair --> answer
-  audit -->|결과 준비 또는 추가 확인 필요| answer
+  subgraph decisions["행동 선택과 피드백"]
+    direction TB
+    actor["LLM · 행동 선택"]
+    review["검토 LLM<br/>행동당 최대 2회"]
+    actor -->|검토 필요| review
+    review ==>|수정 피드백| actor
+  end
+
+  subgraph results["검색과 결과 검토"]
+    direction TB
+    engine["서버 검증·PASS 엔진"]
+    retry["제약 유지·1회 재검색"]
+    audit["요청·상품 근거 점검"]
+    repair["옵션 단서로 1회 재검색"]
+
+    engine -->|첫 결과| audit
+    engine -->|복구 가능| retry --> audit
+    audit -->|옵션 불일치·첫 재검색| repair
+  end
+
+  entry --> route
+  route -->|정확 조회| index --> results
+  route -->|일반 대화| decisions
+  decisions -->|행동 실행| results
+  results --> answer
+
+  linkStyle 1 stroke:#a855c8,stroke-width:3px
 ```
 
 [C 행동 검토](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/baseline/agents/full-chat-feedback/index.mjs) · [결과 검토와 재검색](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/api/full-chat-agent.mjs)
