@@ -1,15 +1,15 @@
-// Read-only review of an extra run (no network, writes nothing but data/catalog/web/review.extra.md):
+// Read-only review of an add-on run (no network, writes nothing but data/catalog/web/review.<set>.md):
 //   1. keywords whose results look wrong (few picks, mostly irrelevant results, parse errors)
 //   2. per-occasion product counts and price-band distribution
 //   3. overlap with the committed products-kr.json
 //   4. site categories the approved category maps do not cover, and old mappings reused in new contexts
-// Usage: SEEDS=extra node scripts/catalog/web/review-extra.mjs
+// Usage: SEEDS=extra node scripts/catalog/web/review-extra.mjs   (or SEEDS=v3 …)
 import { readFileSync, writeFileSync } from 'node:fs';
-import { PATHS, SEED_SET, path, loadSeeds } from './config.mjs';
+import { ADDON, PATHS, SEED_SET, SEED_TAG, SUFFIX, path, loadSeeds } from './config.mjs';
 import { CATEGORY_MAP } from './enrich.mjs';
 import { normalizeTitle } from './select.mjs';
 
-if (SEED_SET !== 'extra') { console.error('SEEDS=extra 로 실행하세요.'); process.exit(1); }
+if (!ADDON) { console.error('SEEDS=extra 또는 SEEDS=<추가 세트 이름>으로 실행하세요.'); process.exit(1); }
 const { keywords, photo_replacements: replaced = [] } = JSON.parse(readFileSync(PATHS.selected, 'utf8'));
 const { priceBands, occasions, groups, perKeyword } = loadSeeds();
 const existing = JSON.parse(readFileSync(PATHS.catalog, 'utf8'));
@@ -74,6 +74,6 @@ const reused = Object.entries(byLeaf).filter(([leaf]) => known.has(leaf) && CATE
   .map(([leaf, list]) => [leaf, CATEGORY_MAP.by_site_category[leaf], summarize(list), [...new Set(list.map(p => p.keyword))].slice(0, 3).join(', ')]);
 say('### 기존 매핑 재사용 (새 검색어에서 같은 네이버 카테고리가 나온 것)', '', table(['네이버 카테고리', '기존 매핑', '상품', '검색어 예'], reused.sort((a, b) => b[2] - a[2])), '');
 
-writeFileSync(path('data/catalog/web/review.extra.md'), `# v2-extra 검토\n\n${out.join('\n')}\n`);
+writeFileSync(path(`data/catalog/web/review${SUFFIX}.md`), `# ${SEED_TAG} 검토\n\n${out.join('\n')}\n`);
 console.log(out.join('\n'));
-console.log(`\n(저장: data/catalog/web/review.extra.md, 그룹 ${Object.keys(groups).join('/')})`);
+console.log(`\n(저장: data/catalog/web/review${SUFFIX}.md, 그룹 ${Object.keys(groups).join('/')})`);

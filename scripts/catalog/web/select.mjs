@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { photoChecker } from './images.mjs';
 import { coreTerms as sharedCoreTerms } from '../../../lib/item-terms.mjs';
-import { BLOCKED_TITLE_WORDS, CORE_TERMS, TERM_ALIASES, OUTLIER_RATIO, PATHS, PER_KEYWORD, SEED_SET, loadSeeds } from './config.mjs';
+import { ADDON, BLOCKED_TITLE_WORDS, CORE_TERMS, TERM_ALIASES, OUTLIER_RATIO, PATHS, PER_KEYWORD, loadSeeds } from './config.mjs';
 import { CATEGORY_MAP } from './enrich.mjs';
 
 // Gift-set titles (seed keywords ending in 선물세트). Matches PR #17's gift_set flag on engine products.
@@ -99,8 +99,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // --no-photo-rule: first pass of a new run. The saved pages hold only ~10 thumbnails each, so with the rule on,
   // products whose photo has not been downloaded yet would be dropped before images.mjs could fetch them.
   // Order: select --no-photo-rule → images.mjs → select (rule on, replaces any product whose photo failed).
-  // v1.2 keeps its original behaviour (its excluded leaves were applied in enrich); the extra run excludes at select time.
-  const blockedLeaves = SEED_SET === 'extra' ? Object.keys(CATEGORY_MAP.exclude_site_categories) : [];
+  // v1.2 keeps its original behaviour (its excluded leaves were applied in enrich); add-on runs exclude at select time.
+  const blockedLeaves = ADDON ? Object.keys(CATEGORY_MAP.exclude_site_categories) : [];
   const hasPhoto = process.argv.includes('--no-photo-rule') ? null : photoChecker();
   const replacements = [];
   const lines = readFileSync(PATHS.parsed, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));

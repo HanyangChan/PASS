@@ -7,14 +7,16 @@
 //
 // Usage: node scripts/catalog/web/merge-extra.mjs            (dry run: prints what would change)
 //        node scripts/catalog/web/merge-extra.mjs --write    (writes products-kr.json)
+// Other add-on sets: SEEDS=v3 node scripts/catalog/web/merge-extra.mjs [--write] (reads products-kr.v3.json).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { PATHS, path } from './config.mjs';
+import { ADDON, PATHS, SEED_SET, path } from './config.mjs';
 import { validate } from './enrich.mjs';
 import { normalizeTitle } from './select.mjs';
 
-export const STAGING = path('data/catalog/web/products-kr.extra.json');
+// Without SEEDS the extra run's staging file, as before.
+export const STAGING = ADDON ? PATHS.products : path('data/catalog/web/products-kr.extra.json');
 
 const keysOf = product => [
   `id:${product.id}`,
@@ -50,7 +52,7 @@ export function mergeExtra(existing, extra) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { values: args } = parseArgs({ options: { write: { type: 'boolean' } } });
   if (!existsSync(STAGING)) {
-    console.error(`${STAGING} 이 없습니다. 먼저 SEEDS=extra node scripts/catalog/web/enrich.mjs 를 실행하세요.`);
+    console.error(`${STAGING} 이 없습니다. 먼저 SEEDS=${ADDON ? SEED_SET : 'extra'} node scripts/catalog/web/enrich.mjs 를 실행하세요.`);
     process.exit(1);
   }
   const existing = JSON.parse(readFileSync(PATHS.catalog, 'utf8'));

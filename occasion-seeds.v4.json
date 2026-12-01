@@ -1,0 +1,230 @@
+{
+ "version": "v4.0",
+ "note": "1:1까지 남은 약 205개를 채우는 네 번째 세트. 품목 종류를 넓히는 데 맞춰 검색어를 많이(46개) 두고 검색어당 5개만 고른다. 앞선 세트(v1.2·v2-extra·v3)와 겹치는 검색어는 없다. 아마존보다 적은 카테고리(audio·bag·watch·makeup·fitness 위주, beauty·jewelry·snack·coffee_tea·toy·food 조금)만 겨냥하고, 아마존에 없는 digital·stationery·flower와 이미 많은 health·kitchen·accessory는 넣지 않는다. cat은 겨냥한 카테고리 힌트(gap.mjs용), 실제 카테고리는 네이버 카테고리 경로 매핑으로 정해진다.",
+ "per_keyword": 5,
+ "strip_recipient_words": true,
+ "groups": {
+  "tech": "오디오",
+  "fashion": "시계·가방·주얼리",
+  "beauty": "메이크업·뷰티",
+  "sports": "운동",
+  "taste": "먹거리·놀이"
+ },
+ "seed_changes": [],
+ "occasions": {
+  "audio_pick": {
+   "label": "오디오 선물",
+   "group": "tech",
+   "keywords": [
+    {
+     "q": "유선 이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "인이어 모니터 이어폰",
+     "cat": "audio"
+    },
+    {
+     "q": "포터블 DAC",
+     "cat": "audio"
+    },
+    {
+     "q": "미니 컴포넌트 오디오",
+     "cat": "audio"
+    },
+    {
+     "q": "카세트 플레이어",
+     "cat": "audio"
+    },
+    {
+     "q": "모니터 헤드폰",
+     "cat": "audio"
+    },
+    {
+     "q": "홈시어터 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "레트로 블루투스 스피커",
+     "cat": "audio"
+    },
+    {
+     "q": "통화용 블루투스 헤드셋",
+     "cat": "audio"
+    }
+   ]
+  },
+  "fashion_pick": {
+   "label": "패션 소품 선물",
+   "group": "fashion",
+   "keywords": [
+    {
+     "q": "스켈레톤 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "크로노그래프 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "솔라 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "스퀘어 시계",
+     "cat": "watch"
+    },
+    {
+     "q": "회중시계",
+     "cat": "watch"
+    },
+    {
+     "q": "골드 손목시계",
+     "cat": "watch"
+    },
+    {
+     "q": "미니 백팩",
+     "cat": "bag"
+    },
+    {
+     "q": "보스턴백",
+     "cat": "bag"
+    },
+    {
+     "q": "쇼퍼백",
+     "cat": "bag"
+    },
+    {
+     "q": "체인 숄더백",
+     "cat": "bag"
+    },
+    {
+     "q": "새들백",
+     "cat": "bag"
+    },
+    {
+     "q": "기저귀 가방",
+     "cat": "bag"
+    },
+    {
+     "q": "남성 토트백",
+     "cat": "bag"
+    },
+    {
+     "q": "이어커프",
+     "cat": "jewelry"
+    },
+    {
+     "q": "14k 팔찌",
+     "cat": "jewelry"
+    },
+    {
+     "q": "실버 피어싱",
+     "cat": "jewelry"
+    }
+   ]
+  },
+  "beauty_pick": {
+   "label": "뷰티 선물",
+   "group": "beauty",
+   "keywords": [
+    {
+     "q": "아이 글리터",
+     "cat": "makeup"
+    },
+    {
+     "q": "브로우 마스카라",
+     "cat": "makeup"
+    },
+    {
+     "q": "섀도우 스틱",
+     "cat": "makeup"
+    },
+    {
+     "q": "속눈썹 뷰러",
+     "cat": "makeup"
+    },
+    {
+     "q": "파우더 팩트",
+     "cat": "makeup"
+    },
+    {
+     "q": "치크 밤",
+     "cat": "makeup"
+    },
+    {
+     "q": "토너 패드",
+     "cat": "beauty"
+    },
+    {
+     "q": "클렌징 밤",
+     "cat": "beauty"
+    },
+    {
+     "q": "립 마스크",
+     "cat": "beauty"
+    }
+   ]
+  },
+  "sports_pick": {
+   "label": "운동 선물",
+   "group": "sports",
+   "keywords": [
+    {
+     "q": "요가 휠",
+     "cat": "fitness"
+    },
+    {
+     "q": "짐볼",
+     "cat": "fitness"
+    },
+    {
+     "q": "밸런스 보드",
+     "cat": "fitness"
+    },
+    {
+     "q": "무릎 보호대",
+     "cat": "fitness"
+    },
+    {
+     "q": "쿨타월",
+     "cat": "fitness"
+    },
+    {
+     "q": "골프 퍼팅 매트",
+     "cat": "fitness"
+    }
+   ]
+  },
+  "taste_pick": {
+   "label": "먹거리·놀이 선물",
+   "group": "taste",
+   "keywords": [
+    {
+     "q": "과일칩 선물",
+     "cat": "snack"
+    },
+    {
+     "q": "버터바 선물",
+     "cat": "snack"
+    },
+    {
+     "q": "루이보스차",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "우롱차",
+     "cat": "coffee_tea"
+    },
+    {
+     "q": "자석 블록",
+     "cat": "toy"
+    },
+    {
+     "q": "수제 잼 선물세트",
+     "cat": "food"
+    }
+   ]
+  }
+ }
+}
