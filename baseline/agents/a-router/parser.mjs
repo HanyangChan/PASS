@@ -50,6 +50,15 @@ const LIST = listOf(ALL_WORDS), WISH_LIST = listOf(WISH_WORDS);
 const wordsIn = (text, wish=false) => text ? categories.flatMap(([category,words])=>[...text.matchAll(new RegExp(wish?wishWords(category,words):words,'g'))].map(m=>[category,m[0]])) : [];
 const question = text => ({ patch:{}, questions:[text], unresolved:true, route:'clarification' });
 const RECIPIENTS='직장\\s*상사|직장\\s*동료|회사\\s*동료|여자\\s*친구|남자\\s*친구|여친|남친|시어머니|시아버지|장모님|장인어른|부모님|어머니|아버지|할머니|할아버지|교수님|선생님|선배|후배|팀장님|부장님|상사|엄마|아빠|친구|동료|연인|애인|남편|아내|와이프|언니|누나|오빠|남동생|여동생|동생|조카|아들|딸|손주|손녀|자녀|이모|삼촌|고모|(?<![가-힣])형(?![가-힣])';
+const OCCASION_WORDS = '결혼\\s*기념일|기념일|명절|설날|추석|한가위|설|생일|생신|(?:수능|수험생|수험)(?:\\s*응원)?|개업|개원|졸업|입학|승진|결혼|환갑|칠순|팔순|고희|돌잔치|어버이날|스승의\\s*날|크리스마스|발렌타인\\s*데이|화이트\\s*데이|빼빼로\\s*데이';
+const OCCASION_ENDING = '(?:이라(?:서)?|라(?:서)?|인데(?:요)?|이어서|여서|해서|했(?:으니까|거든요?|어(?:요)?|는데)|이(?:에요|야)|예요)';
+const occasionPattern = new RegExp(
+  `(?<![가-힣])(${OCCASION_WORDS}|${EXTRA_OCCASIONS})(?:\\s*축하)?(?:\\s*기념)?` +
+  `(?:${OCCASION_ENDING}(?=\\s|[,.!?]|$|선물)|` +
+  `(?:날에|에|때)?(?:\\s*(?:보는|치는|준비하는|앞둔|준비\\s*중인))?` +
+  `(?=\\s*(?:(?:${RECIPIENTS})(?:께|에게|한테|의)?\\s*)?(?:(?:드릴|줄|드리는|주는)\\s+)?선물|\\s*[,.!?]|\\s*$|\\s+(?:${RECIPIENTS})|\\s*(?:${ALL_WORDS})))`, 'g',
+);
+export const hasOccasionPhrase = text => text.search(occasionPattern) !== -1;
 const recipientName = r => { const k=r.replace(/\s+/g,''); return ({엄마:'어머니',아빠:'아버지',여친:'여자친구',남친:'남자친구',와이프:'아내',회사동료:'직장동료',직장상사:'직장 상사'})[k] ?? k; };
 const GIVER='저는|나는|난|전|제가|내가';
 // Ways to say the recipient likes or wants something.
@@ -152,12 +161,9 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   }
   const take=(re,fn)=>{rest=rest.replace(re,(...args)=>{fn?.(...args);return ' ';});};
   const occasions=[];
-  const occasionOf=o=>{o=o.replace(/\s+/g,'');return /설날|추석|한가위/.test(o)?'명절':o==='생신'?'생일':/기념일/.test(o)?'기념일':/수능|수험/.test(o)?'수험':o==='개원'?'개업':o==='스승의날'?'스승의 날':o;};
-  take(/(생신|생일|명절|기념일|환갑|칠순|졸업|입학|결혼|개업)(?:인데|이라서)(?=[\s,.!?]|$)/g,(_,occasion)=>occasions.push(occasionOf(occasion)));
-  take(/(?<![가-힣])(생신|생일|명절|기념일|환갑|칠순|졸업|입학|결혼|개업)(?:\s*축하)?(?=[\s,.!?]|$)/g,(_,occasion)=>occasions.push(occasionOf(occasion)));
-  // The occasion may come before the recipient or the product: "설날 부모님 선물", "수능 보는 조카",
-  // "생신 꽃다발", "개업 축하 화분".
-  take(new RegExp(`(명절|설날|추석|한가위|생일|생신|합격|결혼\\s*기념일|기념일|(?:수능|수험생|수험)(?:\\s*응원)?|개업|개원|졸업|입학|취업|승진|이직|퇴직|은퇴|집들이|결혼|출산|환갑|칠순|팔순|고희|돌잔치|어버이날|스승의\\s*날|크리스마스|발렌타인\\s*데이|화이트\\s*데이|빼빼로\\s*데이|(?<![가-힣])(?:${EXTRA_OCCASIONS}))(?:\\s*축하)?(?:\\s*기념)?(?:에|때|날에)?(?:\\s*(?:보는|치는|준비하는|앞둔|준비\\s*중인))?(?=\\s*(?:(?:${RECIPIENTS})(?:께|에게|한테|의)?\\s*)?(?:(?:드릴|줄|드리는|주는)\\s+)?선물|\\s*$|\\s+(?:${RECIPIENTS})|\\s*(?:${ALL_WORDS}))`,'g'),(_,occasion)=>occasions.push(occasionOf(occasion)));
+  const occasionOf=o=>{o=o.replace(/\s+/g,'');return /^(?:설|설날|추석|한가위)$/.test(o)?'명절':o==='생신'?'생일':/기념일/.test(o)?'기념일':/수능|수험/.test(o)?'수험':o==='개원'?'개업':o==='스승의날'?'스승의 날':o;};
+  // A situation can introduce the request ("집들이라 선물을 찾고 있어") or modify a gift.
+  take(occasionPattern,(_,occasion)=>occasions.push(occasionOf(occasion)));
   if (unique(occasions).length>1) return question('이번 선물은 어떤 상황에 주는 건가요?');
   if (occasions.length) patch.occasion=occasions[0];
   const recipients=[];
@@ -258,7 +264,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   take(/배송일\s*조건\s*취소/g,()=>{patch.delivery_by=null;});
   // Only recognized filler may disappear. Unconsumed text triggers the LLM/clarification route.
   take(/선물(?:을)?\s*(?:주|드리)(?:려고\s*해(?:요)?|고\s*싶어(?:요)?)(?=$|[\s,.!?])/g);
-  rest=rest.replace(/(?:줄|드릴|할)\s*(?:거야|거예요|거에요|건데|게요)|안쪽(?:으로)?|안으로|내로|미만|정도|해\s*주세요|(?:(?:드릴|줄|드리는|주는)\s+)?선물(?:로)?|추천해주세요|추천해줘|추천|골라줘|찾아줘|상품|예산(?:은|이)?|이하|이내|상한|으로|에게|한테|께|그리고|해줘|주세요|해주세요|변경(?:해\s*(?:줘|주세요))?|(?:바꿔|줄여|낮춰|올려|늘려|맞춰)\s*(?:줘|주세요)|수정|까지|부탁(?:해요|해|드려요|드립니다)|(?:사려|하려|드리려|주려)(?:고|는데)|찾고\s*있어|찾는\s*중|고민\s*중|뭐가\s*좋을까|뭐\s*사지|어떤\s*게\s*좋을까|해\s*줘|요/g,'').replace(/[\s,.!?~]/g,'');
+  rest=rest.replace(/(?:줄|드릴|할)\s*(?:거야|거예요|거에요|건데|게요)|안쪽(?:으로)?|안으로|내로|미만|정도|해\s*주세요|(?:(?:드릴|줄|드리는|주는)\s+)?선물(?:을|로)?|추천해주세요|추천해줘|추천|골라줘|찾아줘|상품|예산(?:은|이)?|이하|이내|상한|으로|에게|한테|께|그리고|해줘|주세요|해주세요|변경(?:해\s*(?:줘|주세요))?|(?:바꿔|줄여|낮춰|올려|늘려|맞춰)\s*(?:줘|주세요)|수정|까지|부탁(?:해요|해|드려요|드립니다)|(?:사려|하려|드리려|주려)(?:고|는데)|찾고\s*있어|찾는\s*중|고민\s*중|뭐가\s*좋을까|뭐\s*사지|어떤\s*게\s*좋을까|해\s*줘|요/g,'').replace(/[\s,.!?~]/g,'');
   // Words that carry no condition once the rest was understood: activity verbs after a product word
   // ("골프 치세요"), plain affect adjectives ("귀여운 인형") and soft endings ("6만원까지 괜찮아").
   if (Object.keys(patch).length) rest=rest.replace(/치세|치셔|치시고|들으세|들으셔|귀여운|예쁜|이쁜|멋진|올려서|늘려서|낮춰서|줄여서|괜찮아|괜찮|돼|보고싶어|하고싶어|싶어|바꿀게|할게|다시|해줘|하세|하셔|(?:바꿔|낮춰|줄여|올려|늘려|골라봐)(?=$|[\s,.!?])|다른(?:거|것|걸|상품|제품)(?:로|으로)?/g,'');

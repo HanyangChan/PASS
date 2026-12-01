@@ -121,3 +121,19 @@ test('through the router: no model calls, hypotheticals never change the real co
   }
   assert.equal(calls, 0);
 });
+
+test('occasion clauses accept everyday endings across the shared occasion vocabulary', () => {
+  for (const [text, occasion, recipient] of [
+    ['친구가 생일이라 선물을 찾고있어', '생일', '친구'],
+    ['어머니가 생신이어서 선물을 찾고 있어요', '생일', '어머니'],
+    ['동생이 졸업해서 선물을 찾고 있어', '졸업', '동생'],
+    ['동료가 집들이라 선물을 찾고 있어', '집들이', '동료'],
+    ['친구가 승진했는데 선물을 찾고 있어', '승진', '친구'],
+    ['부모님께 설 선물을 드리려고 해요', '명절', '부모님'],
+  ]) {
+    assert.deepEqual(ok(parse(text, initial())), { occasion, recipients: [recipient] }, text);
+  }
+  for (const text of ['사과 선물', '백일 선물', '해외여행 선물', '친구가 생일이라 선물을 안 찾고 있어', '생일, 졸업 선물']) {
+    assert.equal(parse(text, initial()).patch.occasion, undefined, text);
+  }
+});

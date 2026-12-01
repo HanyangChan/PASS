@@ -62,3 +62,23 @@ test('birthday is captured before the recipient and survives follow-ups in A, B 
   assert.equal(current.state.budget.shipping_included,true);
  }
 });
+
+test('A, B and C capture explicit situations phrased as everyday sentences',async()=>{
+ const f=fixture();
+ for(const agentMode of ['a-router','full-chat','full-chat-feedback-2']) {
+  for(const [text, occasion, recipient] of [
+   ['친구가 생일이라 선물을 찾고있어','생일','친구'],
+   ['동생이 졸업해서 선물을 찾고 있어','졸업','동생'],
+   ['동료가 집들이라 선물을 찾고 있어','집들이','동료'],
+   ['부모님께 설 선물을 드리려고 해요','명절','부모님'],
+  ]) {
+   const response=await f.api.fetch(request({agentMode,session:{state:singleInitial(),issues:[]},text}),env);
+   const data=await response.json();
+   assert.equal(response.status,200);
+   assert.equal(data.agent,agentMode);
+   assert.equal(data.session.state.occasion,occasion);
+   assert.deepEqual(data.session.state.recipients,[recipient]);
+  }
+ }
+ assert.equal(f.calls(),0);
+});
