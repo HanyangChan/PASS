@@ -1,6 +1,6 @@
 // Figma: cajZ71MOH37gT4ltwQlvbb / 36:1701
 export const colors = {
-  background: '#F5F5F3',
+  background: '#F2F4F6',
   text: '#1B1A19',
   muted: '#66625D',
   white: '#FFFFFF',

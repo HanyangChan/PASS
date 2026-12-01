@@ -65,7 +65,7 @@ import { colors as c, fonts as f } from './src/theme';
 import { LargeTextSwitch, Text, TextInput, useLargeText } from './src/Typography';
 import { CalendarScreen, ddayLabel, eventKindMeta } from './src/CalendarScreen';
 import { ChatTools } from './src/ChatTools';
-import { ChatPendingIndicator } from './src/ChatPendingIndicator';
+import { ChoiceSummary, memoryNotes, ThinkingSteps } from './src/ThinkingSteps';
 import { AgentModeControl, AgentModeStatus, AgentModeToggle } from './src/AgentModeControl';
 import type { ChatAgentMode } from './src/chatAgentModes';
 import { AttachmentPicker } from './src/AttachmentPicker';
@@ -187,6 +187,7 @@ export function AppContent({
     recommendation,
     chatPending,
     pendingText,
+    pendingNotes,
     agentMode,
     changeAgentMode,
     agentConnected,
@@ -350,7 +351,8 @@ export function AppContent({
   const removeEvent = (id: string) =>
     setEvents((old) => old.filter((e) => e.id !== id));
   const upcomingEvents = upcomingWithin(events, 7);
-  const { question, result, comparison } = recommendation?.key === JSON.stringify(session) ? recommendation.view : chatService.view(session);
+  const displayedRecommendation = recommendation?.key === JSON.stringify(session) ? recommendation : null;
+  const { question, result, comparison } = displayedRecommendation?.view ?? chatService.view(session);
   const toGift = (product: Parameters<typeof chatService.toGift>[0]): Gift =>
     chatService.toGift(product, session.state);
   const send = (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession) => {
@@ -957,6 +959,11 @@ export function AppContent({
                   </View>}
                   {restoredRecommendations === null && !question.key && result.items.length > 0 && (
                     <>
+                      <ChoiceSummary
+                        conditions={displayedRecommendation?.conditions ?? session.state}
+                        notes={displayedRecommendation?.notes ?? []}
+                        items={result.items}
+                      />
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chatCards}>
                         {result.items.map((p: any, i: number) => {
                           const g = toGift(p);
@@ -984,7 +991,7 @@ export function AppContent({
                     </>
                   )}
                   {chatPending && !!pendingText && <Text style={s.user}>{pendingText}</Text>}
-                  {chatPending && <ChatPendingIndicator />}
+                  {chatPending && <ThinkingSteps text={pendingText} notes={pendingNotes} />}
                 </ScrollView>
                 <View style={s.inputArea}>
                   {!surveyMode && hideNavigation && (
@@ -1325,10 +1332,17 @@ function usePassState() {
     [allSaved, setAllSaved] = useState(false),
     [allRecent, setAllRecent] = useState(false);
   const serverChat = useMemo(() => owner && supabase && chatEndpoint ? createServerChatService(chatEndpoint, supabase.auth, owner, fetch, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current, rememberedFor) : null, [owner, rememberedFor]);
-  const [recommendation, setRecommendation] = useState<{ key: string; view: ReturnType<typeof chatService.view>; agentMode: ServerChatAgentMode; mode: string } | null>(null);
+  const [recommendation, setRecommendation] = useState<{
+    key: string;
+    view: ReturnType<typeof chatService.view>;
+    conditions: ChatSession['state'];
+    notes: string[];
+    agentMode: ServerChatAgentMode | 'local';
+    mode: string;
+  } | null>(null);
   const [chatPending, setChatPending] = useState(false);
-  // The message being sent, shown as the user's bubble above the loading dots until the reply lands.
   const [pendingText, setPendingText] = useState('');
+  const [pendingNotes, setPendingNotes] = useState<string[]>([]);
   const [agentMode, setAgentMode] = useState<ChatAgentMode>('a-router');
   const [chatError, setChatError] = useState(chatConfigurationError);
   const [cardFeedback, setCardFeedback] = useState<CardFeedback[]>([]);
@@ -1357,21 +1371,34 @@ function usePassState() {
           : null;
       const requestSession = personalized?.session ?? baseSession;
       const requestPatch = patch?.recipients ? { ...patch, recipients: requestSession.state.recipients } : patch;
+      setPendingNotes(memoryNotes(remembered, requestSession.state));
       const turn = serverChat
         ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, requestMode)
           : operation === 'conditions' ? await serverChat.updateConditions(requestSession, requestPatch!, clearIssues, controller.signal, requestMode)
           : await serverChat.view(baseSession, controller.signal, requestMode)
         : operation === 'turn' ? await chatService.send(requestSession, text, baseMessages) : chatService.updateConditions(requestSession, requestPatch ?? {}, clearIssues);
       assertSameRecipient(requestSession, turn.session);
+      const rankedConditions = turn.session.state;
       // A reply can never drop a remembered allergy; the next view is ranked from the protected state.
       if (remembered.persons.length) turn.session = protectRememberedAllergies(turn.session, remembered);
       // A newer revision (new chat / another send) superseded this one; drop the result without
       // treating it as a failure, so the caller doesn't restore this request's stale draft text.
       if (chatFlight.current.revision !== revision) return null;
+      const serverResult = 'view' in turn ? turn : null;
+      const view = serverResult?.view ?? chatService.view(turn.session);
+      const conditions = serverResult ? rankedConditions : turn.session.state;
+      setRecommendation({
+        key: JSON.stringify(turn.session),
+        view,
+        conditions,
+        notes: memoryNotes(remembered, conditions, view.result.items),
+        agentMode: serverResult ? requestMode : 'local',
+        mode: serverResult?.mode ?? 'local',
+      });
       setRestoredRecommendations(null);
       if (operation === 'view' && JSON.stringify(turn.session) !== JSON.stringify(baseSession)) setSession(turn.session);
       if (operation !== 'view') {
-        const result = 'view' in turn ? turn.view.result : chatService.view(turn.session).result;
+        const { result } = view;
         if (result.items.length) {
           setChatRecommendations(result.items.slice(0, HISTORY_RECOMMENDATION_LIMIT)
             .map(product => chatService.toGift(product, turn.session.state)));
@@ -1384,14 +1411,18 @@ function usePassState() {
         const confirmed = turn.session;
         void memory.update(old => rememberTurn(old, baseSession, confirmed, new Date().toISOString(), randomUUID));
       }
-      if ('view' in turn) setRecommendation({ key: JSON.stringify(turn.session), view: turn.view, agentMode: requestMode, mode: turn.mode });
       return true;
     } catch (error) {
       if (chatFlight.current.revision !== revision) return null;
       setChatError((error as Error).message || '추천 요청에 실패했어요. 다시 보내주세요.');
       return false;
     } finally {
-      if (chatFlight.current.revision === revision) { chatFlight.current.controller = null; setChatPending(false); setPendingText(''); }
+      if (chatFlight.current.revision === revision) {
+        chatFlight.current.controller = null;
+        setChatPending(false);
+        setPendingText('');
+        setPendingNotes([]);
+      }
     }
   };
   const changeFeedbackEnabled = async (enabled: boolean) => {
@@ -1476,7 +1507,7 @@ function usePassState() {
     resumedGuestId.current = null; setRestoredRecommendations(null);
     cardFeedbackRef.current = []; setCardFeedback([]); cloud.current?.setFeedback([]); guestSession.current = randomUUID();
     chatFlight.current.revision++; chatFlight.current.controller?.abort(); chatFlight.current.controller = null;
-    setChatPending(false); setPendingText(''); setChatError(''); setRecommendation(null); setChatRecommendations(undefined);
+    setChatPending(false); setPendingText(''); setPendingNotes([]); setChatError(''); setRecommendation(null); setChatRecommendations(undefined);
     const next = chatService.createSession();
     setSession(next); setMessages([]);
     return next;
@@ -1621,6 +1652,7 @@ function usePassState() {
     recommendation,
     chatPending,
     pendingText,
+    pendingNotes,
     agentMode,
     changeAgentMode,
     agentConnected: Boolean(serverChat),
@@ -1826,6 +1858,8 @@ const s = StyleSheet.create({
     backgroundColor: c.segment,
   },
   greeting: {
+    marginHorizontal: 12,
+    borderRadius: 20,
     paddingHorizontal: 20,
     paddingVertical: 24,
     backgroundColor: c.white,
@@ -1839,6 +1873,9 @@ const s = StyleSheet.create({
     marginBottom: 20,
   },
   homeSection: {
+    marginHorizontal: 12,
+    borderRadius: 20,
+    overflow: 'hidden',
     backgroundColor: c.white,
     paddingTop: 20,
     paddingBottom: 20,
@@ -1881,8 +1918,6 @@ const s = StyleSheet.create({
   accountSection: {
     backgroundColor: c.white,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: c.border,
     marginHorizontal: 16,
     marginTop: 14,
     paddingVertical: 14,
@@ -2095,7 +2130,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  myIntro: { marginHorizontal: 16, padding: 14, gap: 12, backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 20 },
+  myIntro: { marginHorizontal: 16, padding: 14, gap: 12, backgroundColor: c.white, borderRadius: 20 },
   recordLink: { flexDirection: 'row', minHeight: 44, gap: 8, alignItems: 'center', paddingHorizontal: 10, borderRadius: 11, backgroundColor: c.background },
   help: {
     paddingHorizontal: 20,
