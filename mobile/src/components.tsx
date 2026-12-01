@@ -192,18 +192,8 @@ export function SectionHeader({
   );
 }
 const s = StyleSheet.create({
-  chip: {
-    minHeight: 40,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: c.border,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    gap: 6,
-    alignItems: 'center',
-    backgroundColor: c.white,
-  },
-  selected: { backgroundColor: c.tint, borderColor: c.primary },
+  chip: { minHeight: 40, borderRadius: 999, borderWidth: 1, borderColor: c.segment, paddingHorizontal: 16, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: c.segment },
+  selected: { backgroundColor: c.tint, borderColor: c.tint },
   chipText: {
     fontFamily: f.medium,
     fontSize: 15,
@@ -218,27 +208,9 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  card: {
-    backgroundColor: c.white,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 16,
-    padding: 12,
-    marginHorizontal: 16,
-    marginBottom: 10,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
+  card: { backgroundColor: c.white, borderRadius: 20, padding: 16, marginHorizontal: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
   // Up to two digits fit at 18px; 100 gets a little more room so the number never wraps.
-  rank: {
-    width: 26,
-    textAlign: 'center',
-    color: c.primary,
-    fontFamily: f.bold,
-    fontSize: 18,
-    lineHeight: 25.2,
-  },
+  rank: { width: 26, textAlign: 'center', color: c.text, fontFamily: f.bold, fontSize: 18, lineHeight: 25.2 },
   rankWide: { width: 34, fontSize: 16 },
   body: { flex: 1, paddingTop: 2 },
   badge: {
@@ -262,7 +234,7 @@ const s = StyleSheet.create({
     color: c.text,
     marginBottom: 3,
   },
-  price: { fontFamily: f.bold, fontSize: 17, lineHeight: 23.8, color: c.text },
+  price: { fontFamily: f.bold, fontSize: 18, lineHeight: 25, letterSpacing: -0.3, color: c.text },
   small: {
     fontFamily: f.regular,
     fontSize: 12,
@@ -293,17 +265,10 @@ const s = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: '#FFFFFFEE',
   },
-  tile: {
-    width: 160,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: c.border,
-    backgroundColor: c.white,
-    overflow: 'hidden',
-  },
-  tileBody: { padding: 12, gap: 4 },
-  tileName: { fontFamily: f.bold, fontSize: 12, lineHeight: 17, color: c.text },
-  tilePrice: { fontFamily: f.bold, fontSize: 14, color: c.primary },
+  tile: { width: 164, borderRadius: 16, backgroundColor: c.white, overflow: 'hidden' },
+  tileBody: { paddingHorizontal: 4, paddingTop: 10, paddingBottom: 4, gap: 4 },
+  tileName: { fontFamily: f.medium, fontSize: 14, lineHeight: 20, color: c.text },
+  tilePrice: { fontFamily: f.bold, fontSize: 16, letterSpacing: -0.3, color: c.text },
   tag: {
     position: 'absolute',
     top: 8,
