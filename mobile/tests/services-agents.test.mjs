@@ -1,25 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentContext, personalizeSession, emptyPersonalization } from '../src/services/personalization.ts';
+import { personalizeSession, emptyPersonalization, rememberTurn, recordGift, setGiftOutcome, memoryContext } from '../src/services/personalization.ts';
 import { singleInitial } from '../../lib/single-gift.mjs';
-
-const gift = (category, price) => ({ id: `${category}-${price}`, name: '선물', category, price, description: '', icon: 'gift' });
-const data = {
-  memories: [{ recipient: '어머니', preferences: ['category:coffee_tea'], excluded_categories: [], excluded_ingredients: ['견과류'], updatedAt: '2026-11-01' }],
-  purchases: [
-    { id: '1', recipient: '엄마', gift: gift('뷰티', 38000), feedback: 'liked', source: 'user_reported', recordedAt: '2026-10-01' },
-    { id: '2', recipient: '친구', gift: gift('음향기기', 50000), feedback: 'liked', source: 'user_reported', recordedAt: '2026-10-02' },
-  ],
-};
-const events = [{ id: 'a', title: '엄마 생일', date: '11-17', kind: 'birthday' }, { id: 'b', title: '친구 결혼식', date: '11-20', kind: 'etc' }];
-
-test('agent context carries only the current recipient\'s memory, purchases and calendar', () => {
-  const ctx = agentContext(data, ['어머니'], events);
-  assert.deepEqual(ctx.memory.excluded_ingredients, ['견과류']);
-  assert.deepEqual(ctx.purchases, [{ category: 'beauty', price_krw: 38000, feedback: 'liked' }]);
-  assert.deepEqual(ctx.calendar.map(e => e.title), ['엄마 생일']);
-  assert.deepEqual(agentContext(data, ['어머니', '아버지'], events), { memory: null, purchases: [], calendar: [] });
-});
 
 test('agent mode does not read the giver\'s taste from the whole message on the device', () => {
   const session = { state: { ...singleInitial(), recipients: ['어머니'] }, issues: [] };
@@ -36,12 +18,17 @@ test('agent mode keeps the recipient when a message names several people, but sw
   assert.deepEqual(personalizeSession(session, emptyPersonalization(), '친구 선물 3만원', undefined, false).session.state.recipients, ['친구']);
 });
 
-test('agent mode leaves liked-purchase inference to the server but keeps remembered allergies', () => {
+test('agent mode recalls the same remembered facts, including gift reactions, as the classic path', () => {
+  let n = 0; const uuid = () => `id-${++n}`;
   const session = { state: singleInitial(), issues: [] };
-  const classic = personalizeSession(session, { ...data, memories: [] }, '엄마 선물');
-  assert.deepEqual(classic.session.state.preferences, ['category:beauty']);
-  const agent = personalizeSession(session, data, '엄마 선물', undefined, false);
-  assert.deepEqual(agent.session.state.excluded_ingredients, ['견과류']);
-  assert.deepEqual(agent.session.state.preferences, ['category:coffee_tea']);
+  let data = rememberTurn(emptyPersonalization(), session, { state: { ...singleInitial(), recipients: ['어머니'], excluded_ingredients: ['견과류'] }, issues: [] }, '2026-11-01T00:00:00Z', uuid);
+  data = recordGift(data, '엄마', { id: 'b', name: '선물', category: '뷰티', price: 38000, description: '', icon: 'gift' }, null, '2026-11-02T00:00:00Z', uuid);
+  data = setGiftOutcome(data, data.giftEvents[0].id, 'liked', '2026-11-03T00:00:00Z', uuid);
+  for (const inference of [true, false]) {
+    const state = personalizeSession(session, data, '엄마 선물', undefined, inference).session.state;
+    assert.deepEqual(state.excluded_ingredients, ['견과류']);
+    assert.deepEqual(state.preferences, []);
+  }
+  assert.deepEqual(memoryContext(data, ['어머니'], '2026-11-04T00:00:00Z').facts.map(f => f.value), ['category:beauty']);
   assert.deepEqual(personalizeSession(session, emptyPersonalization(), '엄마 선물', undefined, false).session.state.preferences, []);
 });

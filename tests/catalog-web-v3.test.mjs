@@ -27,7 +27,7 @@ test('v3 seeds load next to v1.2 and v2-extra without colliding occasion ids or 
 test('SEEDS=v3 is an add-on run: own outputs, recipient words stripped from relevance terms', () => {
   const out = node('--input-type=module', { SEEDS: 'v3' }, ['-e', `
     const c = await import('./scripts/catalog/web/config.mjs');
-    console.log(JSON.stringify({ addon: c.ADDON, suffix: c.SUFFIX, products: c.PATHS.products.split('/').pop(), tag: c.SEED_TAG,
+    console.log(JSON.stringify({ addon: c.ADDON, suffix: c.SUFFIX, products: (await import('node:path')).basename(c.PATHS.products), tag: c.SEED_TAG,
       kids: c.CORE_TERMS['키즈 스마트워치'], men: c.CORE_TERMS['남성 메탈시계'], plain: c.CORE_TERMS['노이즈캔슬링 이어폰'] }));`]);
   assert.deepEqual(JSON.parse(out), { addon: true, suffix: '.v3', products: 'products-kr.v3.json', tag: 'v3', kids: ['스마트워치'], men: ['메탈시계'], plain: ['노이즈캔슬링', '이어폰'] });
   // The extra run keeps its occasion-word-only stripping, so its committed selection does not change.

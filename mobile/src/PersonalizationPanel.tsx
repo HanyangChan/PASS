@@ -1,58 +1,86 @@
 import React, { useState } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
+import { randomUUID } from 'expo-crypto';
 import { Text } from './Typography';
-import type { Conditions, Gift } from './domain';
+import type { Gift } from './domain';
 import type { usePersonalization } from './usePersonalization';
-import { rememberConditions } from './services/personalization';
+import { activeFacts, deleteFact, deleteGift, deletePerson, flipFact, recordGift, setGiftOutcome, type MemoryFact } from './services/personalization';
+import { conditionLabel } from './services/conditionLabels';
+import { confidence } from '../../lib/memory.mjs';
 import { colors as c } from './theme';
+import { SectionHeader } from './components';
 
-const labels: Record<string, string> = { less_sweet: '덜 단 상품', unsweetened: '단맛 없는 상품', fruit: '과일', hangwa: '한과', nuts: '견과류', tea: '차', coffee: '커피', oil: '기름' };
-const label = (value: string) => labels[value.replace('category:', '')] ?? value;
-type Props = { store: ReturnType<typeof usePersonalization>; conditions: Conditions; issues: string[]; recent: Gift[]; applied: string[]; chatPending: boolean };
-export function PersonalizationPanel({ store, conditions, issues, recent, applied, chatPending }: Props) {
-  const [open, setOpen] = useState(false);
-  const recipient = conditions.recipients.length === 1 ? conditions.recipients[0] : null;
-  const disabled = !store.ready || store.busy || chatPending;
-  const action = (label: string, onPress: () => void, unavailable = disabled) => (
-    <Pressable key={label} accessibilityRole="button" accessibilityState={{ disabled: unavailable }} disabled={unavailable} onPress={onPress} style={styles.action}>
-      <Text style={{ color: unavailable ? c.muted : c.primary }}>{label}</Text>
+const SOURCE: Record<MemoryFact['source_type'], string> = { self_stated: '본인이 말함', stated_by_giver: '직접 말씀하심', observed_outcome: '지난 선물 반응', inferred: '추정' };
+const KIND: Record<MemoryFact['kind'], string> = { preference: '취향', excluded_category: '제외', allergy: '알레르기', profile: '프로필' };
+const level = (fact: MemoryFact) => { const p = confidence(fact); return p >= 0.8 ? '높음' : p >= 0.5 ? '보통' : '낮음'; };
+const describe = (fact: MemoryFact) => fact.kind === 'preference' ? `${conditionLabel(fact.value)} ${fact.polarity > 0 ? '좋아함' : '싫어함'}` : conditionLabel(fact.value);
+
+type Props = { store: ReturnType<typeof usePersonalization>; saved: Gift[]; disabled: boolean };
+// 받는 사람별로 기억한 사실(출처·신뢰도)과 선물 기록을 보여주고, 고치고 지울 수 있게 한다.
+export function PersonalizationPanel({ store, saved, disabled: chatPending }: Props) {
+  const [open, setOpen] = useState<string | null>(null);
+  const { data } = store;
+  const disabled = !store.ready || chatPending;
+  const now = () => new Date().toISOString();
+  // `name` tells screen readers which fact or gift a repeated "삭제" acts on.
+  const action = (label: string, onPress: () => void, hint?: string, name?: string) => (
+    <Pressable key={label} accessibilityRole="button" accessibilityLabel={name ?? label} accessibilityHint={hint} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.action}>
+      <Text style={[styles.actionText, disabled && { color: c.muted }]}>{label}</Text>
     </Pressable>
   );
-  return <View style={styles.panel}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
-      <Text style={styles.title}>기억과 구매 이력 {open ? '접기' : '관리'} · {store.data.memories.length}명</Text>
-    </Pressable>
-    {applied.map(reason => <Text key={reason} style={styles.text}>{reason}</Text>)}
-    {!!store.error && <View><Text accessibilityRole="alert">{store.error}</Text>{!store.ready && action('다시 불러오기', store.retry, false)}</View>}
-    {open && <>
-      <Text style={styles.text}>이 기기에서 계정별로 저장해요. 게스트 기록은 별도로 보관해요. 새 대화에서도 수령인이 같으면 반영해요.</Text>
-      <Text style={styles.text}>예산과 배송일은 기억하지 않아요. 알레르기 정보가 불완전한 상품은 적합하다고 확정하지 않아요.</Text>
-      {action(recipient ? `${recipient}의 현재 선호·제외 조건 기억하기` : '먼저 한 명의 수령인을 정해주세요', () => void store.update(old => rememberConditions(old, conditions, new Date().toISOString(), issues)), disabled || !recipient)}
-      {store.data.memories.map(memory => <View key={memory.recipient} style={styles.row}>
-        <Text style={styles.text}>{memory.recipient} · 선호: {memory.preferences.map(label).join(', ') || '없음'} · 제외: {[...memory.excluded_categories, ...memory.excluded_ingredients].map(label).join(', ') || '없음'}</Text>
-        {action('기억 삭제', () => void store.update(old => ({ ...old, memories: old.memories.filter(m => m.recipient !== memory.recipient) })))}
-      </View>)}
-      <Text style={styles.title}>직접 구매 이력 등록</Text>
-      <Text style={styles.text}>최근 본 상품 중 실제 구매한 상품만 등록해주세요. 주문·결제 확인 기록은 아니에요. 등록 후 만족도를 선택하면 지원하는 식품 종류에 한해 다음 새 대화에 참고해요.</Text>
-      {!recent.length && <Text style={styles.text}>상품 상세를 열면 등록할 상품이 여기에 표시돼요.</Text>}
-      {recent.slice(0, 5).map(gift => action(`${gift.name} 구매 등록`, () => void store.update(old => ({ ...old, purchases: [{ id: `${Date.now()}-${gift.id}`, recipient: recipient!, gift, feedback: 'unknown' as const, source: 'user_reported' as const, recordedAt: new Date().toISOString() }, ...old.purchases].slice(0, 100) })), disabled || !recipient))}
-      {store.data.purchases.map(purchase => <View key={purchase.id} style={styles.row}>
-        <Text style={styles.text}>{purchase.recipient} · {purchase.gift.name} · {purchase.feedback === 'liked' ? '만족' : purchase.feedback === 'disliked' ? '불만족' : '평가 전'}</Text>
-        <View style={styles.actions}>
-          {action('만족', () => void store.update(old => ({ ...old, purchases: old.purchases.map(p => p.id === purchase.id ? { ...p, feedback: 'liked' } : p) })))}
-          {action('불만족', () => void store.update(old => ({ ...old, purchases: old.purchases.map(p => p.id === purchase.id ? { ...p, feedback: 'disliked' } : p) })))}
-          {action('삭제', () => void store.update(old => ({ ...old, purchases: old.purchases.filter(p => p.id !== purchase.id) })))}
-        </View>
-      </View>)}
-      <Text style={styles.text}>조건 수정은 위의 조건 편집에서 변경한 뒤 다시 기억해주세요. 알레르기를 해제하려면 해당 기억을 삭제하고 현재 조건도 수정해주세요.</Text>
-    </>}
+  return <View>
+    <SectionHeader title={`받는 사람 ${data.persons.length}명`} />
+    <View style={styles.panel}>
+    {!!store.error && <View><Text accessibilityRole="alert" style={styles.text}>{store.error}</Text>{!store.ready && action('다시 불러오기', store.retry)}</View>}
+    {store.ready && !data.persons.length && <Text style={styles.text}>AI 추천 대화에서 받는 분과 취향·알레르기를 말하면 여기에 기억돼요. 다음 대화에서 같은 분을 말하면 묻지 않고 반영해요.</Text>}
+    {data.persons.map(person => {
+      const facts = activeFacts(data, person.id);
+      const gifts = data.giftEvents.filter(e => e.person_id === person.id);
+      const expanded = open === person.id;
+      return <View key={person.id} style={styles.person}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setOpen(expanded ? null : person.id)} style={styles.row}>
+          <Text style={[styles.name, styles.flex]}>{person.name} · {person.relation}</Text>
+          <Text style={styles.text}>기억 {facts.length} · 선물 {gifts.length} {expanded ? '접기' : '보기'}</Text>
+        </Pressable>
+        {expanded && <>
+          {!facts.length && <Text style={styles.text}>기억한 내용이 없어요.</Text>}
+          {facts.map(fact => <View key={fact.id} style={styles.fact}>
+            <Text style={styles.text}>{KIND[fact.kind]} · {describe(fact)} · {SOURCE[fact.source_type]} · {fact.kind === 'allergy' ? '항상 제외' : `신뢰도 ${level(fact)}`}</Text>
+            <View style={styles.actions}>
+              {fact.kind === 'preference' && action(fact.polarity > 0 ? '싫어함으로 고치기' : '좋아함으로 고치기', () => void store.update(old => flipFact(old, fact.id, now(), randomUUID)), undefined, `${describe(fact)}, ${fact.polarity > 0 ? '싫어함으로 고치기' : '좋아함으로 고치기'}`)}
+              {action('삭제', () => void store.update(old => deleteFact(old, fact.id)), fact.kind === 'allergy' ? '알레르기 기억을 지우면 다음 대화에서 자동으로 제외하지 않아요' : undefined, `${KIND[fact.kind]} ${describe(fact)} 삭제`)}
+            </View>
+          </View>)}
+          <Text style={styles.subtitle}>준 선물</Text>
+          {gifts.map(event => <View key={event.id} style={styles.fact}>
+            <Text style={styles.text}>{event.snapshot.name} · {event.given_on} · {event.outcome === 'liked' ? '좋아했어요' : event.outcome === 'disliked' ? '별로였어요' : '반응 기록 전'}</Text>
+            <View style={styles.actions}>
+              {event.outcome === 'unknown' && action('좋아했어요', () => void store.update(old => setGiftOutcome(old, event.id, 'liked', now(), randomUUID)))}
+              {event.outcome === 'unknown' && action('별로였어요', () => void store.update(old => setGiftOutcome(old, event.id, 'disliked', now(), randomUUID)))}
+              {action('기록 삭제', () => void store.update(old => deleteGift(old, event.id)), undefined, `${event.snapshot.name} 기록 삭제`)}
+            </View>
+          </View>)}
+          {saved.length ? <>
+            <Text style={styles.text}>찜한 선물 중 이 분께 준 선물을 기록하면, 반응에 따라 다음 추천에 반영해요.</Text>
+            {saved.filter(gift => !gifts.some(e => e.snapshot.id === gift.id)).slice(0, 5).map(gift => action(`${gift.name} 줬어요`, () => void store.update(old => recordGift(old, person.name, gift, null, now(), randomUUID))))}
+          </> : <Text style={styles.text}>준 선물을 기록하려면 먼저 하트로 찜해주세요.</Text>}
+          {action(`${person.name} 기억 모두 삭제`, () => void store.update(old => deletePerson(old, person.id)))}
+        </>}
+      </View>;
+    })}
+    </View>
   </View>;
 }
 const styles = StyleSheet.create({
-  panel: { borderWidth: 1, borderColor: c.muted, borderRadius: 12, padding: 12, gap: 8 },
-  title: { fontSize: 14, fontWeight: '600', color: c.text },
+  panel: { gap: 8, marginHorizontal: 20 },
+  subtitle: { fontSize: 13, fontWeight: '600', color: c.text, marginTop: 4 },
+  name: { fontSize: 14, fontWeight: '600', color: c.text },
   text: { fontSize: 12, lineHeight: 19, color: c.muted },
-  action: { paddingVertical: 10, paddingHorizontal: 4 },
-  row: { borderTopWidth: 1, borderColor: c.muted, paddingTop: 8 },
-  actions: { flexDirection: 'row', gap: 16 },
+  person: { borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 12, gap: 6 },
+  fact: { borderTopWidth: 1, borderColor: c.border, paddingTop: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  flex: { flex: 1 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
+  action: { paddingVertical: 8, minHeight: 36, justifyContent: 'center' },
+  actionText: { fontSize: 13, color: c.primary },
 });

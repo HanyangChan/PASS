@@ -13,6 +13,7 @@ import { createAgent as createFeedbackAgent } from '../baseline/agents/full-chat
 import { resolveLlm } from '../lib/llm-provider.mjs';
 import { parseConditions } from '../baseline/agents/a-router/parser.mjs';
 import { validProductFeedback } from '../lib/feedback.mjs';
+import { validateMemoryContext } from '../lib/memory.mjs';
 
 const selectableAgents = ['a-router', 'full-chat', 'full-chat-feedback-2'];
 
@@ -104,6 +105,12 @@ export function feedbackRanking(feedback, scope) {
       feedback.some(f => f.kind === 'gift_preference' && !validProductFeedback(f))) throw new ApiError(400, 'invalid_request', '상품 평가의 상황을 확인해주세요.');
   return { ...APP_RANKING, feedback: { records: feedback.filter(validProductFeedback), scope } };
 }
+// Recipient memory from the app: soft ranking only, validated strictly like feedback.
+export function withMemory(ranking, memory) {
+  let valid;
+  try { valid = validateMemoryContext(memory); } catch { throw new ApiError(400, 'invalid_request', '받는 사람 기억 형식을 확인해주세요.'); }
+  return valid ? { ...ranking, memory: valid } : ranking;
+}
 export function recommendationView(session, products, ranking = APP_RANKING) {
   const state = engineState(session.state);
   return { question: singleQuestion(session), result: recommend(products, state, ranking), comparison: budgetAlternatives(products, state, ranking) };
@@ -160,7 +167,7 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         const raw = await readJson(request);
         if (raw?.agentMode !== undefined && !selectableAgents.includes(raw.agentMode)) throw new ApiError(400,'invalid_request','응답 방식을 확인해주세요.');
         const chatAgent = raw?.agentMode ?? env.CHAT_AGENT;
-        const ranking = feedbackRanking(raw?.feedback, raw?.feedbackScope);
+        const ranking = withMemory(feedbackRanking(raw?.feedback, raw?.feedbackScope), raw?.memory);
         let llm;
         try { llm = resolveLlm(env, {extract,fetcher}); } catch { throw new ApiError(503,'configuration','LLM 연결 설정을 확인해주세요.'); }
         const fullChat=['full-chat','full-chat-feedback-1','full-chat-feedback-2'].includes(chatAgent);

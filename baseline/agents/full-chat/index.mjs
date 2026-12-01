@@ -5,6 +5,7 @@ import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
 import { createLlmFromEnv } from '../../llm/index.mjs';
 import { SYSTEM } from './prompts.mjs';
 import { capabilityIssue, capabilityFix } from './capabilities.mjs';
+import { tasteQuestionIssue } from './question-policy.mjs';
 
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -115,7 +116,12 @@ export function createAgent({env={},decide,fetcher=fetch,maxLlmCalls=6,maxToolCa
         routing.steps.push({action:decision.action,...(decision.type?{type:decision.type}:{})});
         capabilityFeedback=capabilityIssue(context,decision);
         if(capabilityFeedback) continue;
-        if(decision.action==='clarify') return {session:structuredClone(session),kind:'question',question:decision.question,trace:[],routing:{...routing,stopReason:'clarification'}};
+        if(decision.action==='clarify') {
+          // A needless taste question (taste remembered, or candidates already narrow) goes back for a result.
+          const policy=tasteQuestionIssue({question:decision.question,required:ingredientBlocked||requiredQuestion(staged.state),state:staged.state,products,ranking});
+          if(policy&&routing.llmCalls<maxLlmCalls){capabilityFeedback=policy;routing.policyRedirects=(routing.policyRedirects??0)+1;continue;}
+          return {session:structuredClone(session),kind:'question',question:decision.question,trace:[],routing:{...routing,stopReason:'clarification'}};
+        }
         if(decision.action==='respond') {
           if(decision.type==='result') {
             if(ingredientBlocked) return {session:structuredClone(session),kind:'question',question:pendingQuestion,trace:[],routing};

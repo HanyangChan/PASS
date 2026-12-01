@@ -75,3 +75,13 @@ test('guest repository replaces its own session entries and keeps others', async
   assert.equal(sets, 3);
   assert.deepEqual(await createFeedbackRepository({ getItem: async () => '{bad', setItem: async () => {} }).load(), []);
 });
+
+test('card reasons name where a remembered taste came from and flag a recent gift first', async () => {
+  const { cardReason: reason } = await import('../src/cardReason.ts');
+  const { singleInitial } = await import('../../lib/single-gift.mjs');
+  const conditions = { ...singleInitial(), recipients: ['어머니'], budget: { amount_krw: 50000, shipping_included: true } };
+  assert.equal(reason({ category: 'flower', memory_source: 'observed_outcome' }, conditions), '지난 선물 반응: 꽃·식물 · 예산 5만 원 이하');
+  assert.equal(reason({ category: 'flower', memory_source: 'stated_by_giver' }, conditions), '말씀하신 취향: 꽃·식물 · 예산 5만 원 이하');
+  assert.match(reason({ category: 'flower', recently_given: true, memory_source: 'stated_by_giver' }, conditions), /^최근 1년 안에 드린 선물/);
+  assert.equal(reason({ category: 'flower', memory_source: 'unknown' }, conditions), '예산 5만 원 이하');
+});

@@ -69,7 +69,9 @@ import { ChatPendingIndicator } from './src/ChatPendingIndicator';
 import { AgentModeControl, AgentModeStatus, AgentModeToggle } from './src/AgentModeControl';
 import type { ChatAgentMode } from './src/chatAgentModes';
 import { AttachmentPicker } from './src/AttachmentPicker';
-import { personalizeSession, emptyPersonalization, assertSameRecipient } from './src/services/personalization';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { memoryContext, personalizeSession, emptyPersonalization, assertSameRecipient, protectRememberedAllergies, rememberTurn, createPersonalizationRepository, createCloudPersonalization } from './src/services/personalization';
+import { usePersonalization } from './src/usePersonalization';
 import { useAuth } from './src/auth/AuthProvider';
 import { categoryNames, Gift, rankingOccasionOptions, rankingRecipientOptions, rankGifts, selectGifts } from './src/catalog';
 import { giftRepository, productRepository, calendarRepository, feedbackRepository, feedbackPreference, historyRepository } from './src/services/localServices';
@@ -77,6 +79,7 @@ import { chatTitle, HISTORY_RECOMMENDATION_LIMIT, rankingFeedback, restoreHistor
 import { cardReason } from './src/cardReason';
 import { feedbackContext, productFeedbackKey } from '../lib/feedback.mjs';
 import { PastChats } from './src/PastChats';
+import { PersonalizationPanel } from './src/PersonalizationPanel';
 import { createFeedbackScheduler, stampConversation, toggleFeedback, type CardFeedback } from './src/cardFeedback';
 import { createLocalChatService } from './src/services/chatService';
 import { createCloudRecords } from './src/services/cloudRecords';
@@ -200,6 +203,7 @@ export function AppContent({
     resumePastChat,
     restoredRecommendations,
     deletePastChat,
+    memory,
     heroFailed,
     setHeroFailed,
     recipient,
@@ -1103,6 +1107,9 @@ export function AppContent({
                   )}
                 </View>
                 <View style={s.accountSection}>
+                  <PersonalizationPanel store={memory} saved={saved} disabled={chatPending} />
+                </View>
+                <View style={s.accountSection}>
                   <SectionHeader
                     title={`최근 본 선물 ${recent.length}개`}
                     onMore={recent.length > 5 ? () => setAllRecent((v) => !v) : undefined}
@@ -1268,6 +1275,11 @@ function usePassState() {
   const rankingSignalRef = useRef<FeedbackSignal[]>([]);
   const pastFeedback = useRef<CardFeedback[]>([]);
   const guestSession = useRef(randomUUID());
+  const memoryRepository = useMemo(() => owner && supabase ? createCloudPersonalization(supabase, owner) : createPersonalizationRepository(AsyncStorage, null, randomUUID), [owner]);
+  const memory = usePersonalization(memoryRepository);
+  // Services read memory at request time; the ref keeps them stable across memory updates.
+  const memoryRef = useRef(memory.current);
+  memoryRef.current = memory.current;
   const [feedbackEnabled, setFeedbackEnabled] = useState(true);
   const feedbackEnabledRef = useRef(true);
   const [feedbackSaving, setFeedbackSaving] = useState(false);
@@ -1276,7 +1288,8 @@ function usePassState() {
   const [restoredRecommendations, setRestoredRecommendations] = useState<Gift[] | null>(null);
   const resumedGuestId = useRef<string | null>(null);
   const deletedPastChats = useRef(new Set<string>());
-  const chatService = useMemo(() => createLocalChatService(catalog.products, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current), [catalog.products]);
+  const rememberedFor = useCallback((recipients: string[]) => memoryContext(memoryRef.current() ?? emptyPersonalization(), recipients), []);
+  const chatService = useMemo(() => createLocalChatService(catalog.products, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current, rememberedFor), [catalog.products, rememberedFor]);
   const rankingByRecipient = useMemo(() => rankGifts(rankingCatalog), [rankingCatalog]);
   const cloud = useRef<ReturnType<typeof createCloudRecords> | null>(null);
   const persistence = useRef(createSnapshotPersistence());
@@ -1311,7 +1324,7 @@ function usePassState() {
     [comparisonId, setComparisonId] = useState<string | null>(null),
     [allSaved, setAllSaved] = useState(false),
     [allRecent, setAllRecent] = useState(false);
-  const serverChat = useMemo(() => owner && supabase && chatEndpoint ? createServerChatService(chatEndpoint, supabase.auth, owner, fetch, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current) : null, [owner]);
+  const serverChat = useMemo(() => owner && supabase && chatEndpoint ? createServerChatService(chatEndpoint, supabase.auth, owner, fetch, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current, rememberedFor) : null, [owner, rememberedFor]);
   const [recommendation, setRecommendation] = useState<{ key: string; view: ReturnType<typeof chatService.view>; agentMode: ServerChatAgentMode; mode: string } | null>(null);
   const [chatPending, setChatPending] = useState(false);
   // The message being sent, shown as the user's bubble above the loading dots until the reply lands.
@@ -1338,10 +1351,11 @@ function usePassState() {
     try {
       // `fresh` is a just-reset session whose state hasn't rendered yet; use it instead of the stale closure.
       const baseSession = fresh ?? session, baseMessages = fresh ? [] : messages;
-      const noHistory = emptyPersonalization();
-      const requestSession = operation === 'turn' ? personalizeSession(baseSession, noHistory, text).session
-        : operation === 'conditions' && patch?.recipients ? personalizeSession(baseSession, noHistory, '', patch.recipients).session
-          : baseSession;
+      const remembered = memory.current() ?? emptyPersonalization();
+      const personalized = operation === 'turn' ? personalizeSession(baseSession, remembered, text)
+        : operation === 'conditions' && patch?.recipients ? personalizeSession(baseSession, remembered, '', patch.recipients)
+          : null;
+      const requestSession = personalized?.session ?? baseSession;
       const requestPatch = patch?.recipients ? { ...patch, recipients: requestSession.state.recipients } : patch;
       const turn = serverChat
         ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, requestMode)
@@ -1349,6 +1363,8 @@ function usePassState() {
           : await serverChat.view(baseSession, controller.signal, requestMode)
         : operation === 'turn' ? await chatService.send(requestSession, text, baseMessages) : chatService.updateConditions(requestSession, requestPatch ?? {}, clearIssues);
       assertSameRecipient(requestSession, turn.session);
+      // A reply can never drop a remembered allergy; the next view is ranked from the protected state.
+      if (remembered.persons.length) turn.session = protectRememberedAllergies(turn.session, remembered);
       // A newer revision (new chat / another send) superseded this one; drop the result without
       // treating it as a failure, so the caller doesn't restore this request's stale draft text.
       if (chatFlight.current.revision !== revision) return null;
@@ -1361,7 +1377,12 @@ function usePassState() {
             .map(product => chatService.toGift(product, turn.session.state)));
         }
         setSession(turn.session);
-        setMessages(old => [...old, { role: 'user', text: text.trim() }, { role: 'assistant', text: turn.message }]);
+        const recalled = personalized?.reasons.length ? `${personalized.reasons.join(' ')}
+
+` : '';
+        setMessages(old => [...old, { role: 'user', text: text.trim() }, { role: 'assistant', text: recalled + turn.message }]);
+        const confirmed = turn.session;
+        void memory.update(old => rememberTurn(old, baseSession, confirmed, new Date().toISOString(), randomUUID));
       }
       if ('view' in turn) setRecommendation({ key: JSON.stringify(turn.session), view: turn.view, agentMode: requestMode, mode: turn.mode });
       return true;
@@ -1628,6 +1649,7 @@ function usePassState() {
     },
     loadError,
     retryLoad: () => setLoadAttempt(value => value + 1),
+    memory,
     chatService,
     rankingByRecipient,
     catalogProducts: catalog.products,
