@@ -64,7 +64,7 @@ test('an unknown CATALOG_SOURCE is reported, not silently replaced', async () =>
   assert.equal(response.status, 503);
 });
 
-for (const agent of ['a-router', 'langgraph-advisors', 'legacy']) {
+for (const agent of ['a-router', 'legacy']) {
   test(`${agent} recommends from the web catalog when CATALOG_SOURCE=web`, async () => {
     const { fetcher } = fakeSupabase();
     const turn = await chat(createApi({ fetcher }), { CATALOG_SOURCE: 'web', CHAT_AGENT: agent }, '부모님 명절 선물 예산 5만원');

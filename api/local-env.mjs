@@ -7,7 +7,7 @@ export async function loadLocalEnv({processEnv=process.env,root=new URL('../',im
   const values={};
   for (const path of [new URL('mobile/.env.local',root),new URL('api/.dev.vars',root)]) {
     try {
-      for (const line of (await readFile(path,'utf8')).split('\n')) {
+      for (const line of (await readFile(path,'utf8')).split(/\r?\n/)) {
         const match=/^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
         if (match) {
           const value=match[2].trim().replace(/^['"]|['"]$/g,'');

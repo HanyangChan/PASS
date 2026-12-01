@@ -133,8 +133,9 @@ test('single-gift budget buttons send plain amounts and advance to the shipping 
  const start=await send(body({text:'부모님',source:'quick_reply'}));
  assert.equal(start.status,200);
  assert.equal(start.data.view.question.key,'amount');
- assert.deepEqual(start.data.view.question.choices,['5만 원','10만 원','20만 원']);
- for(const [choice,amount] of start.data.view.question.choices.map((choice,i)=>[choice,[50000,100000,200000][i]])) {
+ // A known relationship suggests its usual range (lib/price-bands.mjs): parents, no occasion yet, 3만~15만.
+ assert.deepEqual(start.data.view.question.choices,['3만 원','9만 원','15만 원']);
+ for(const [choice,amount] of start.data.view.question.choices.map((choice,i)=>[choice,[30000,90000,150000][i]])) {
   const selected=await send(body({session:start.data.session,text:choice,source:'quick_reply'}));
   assert.equal(selected.status,200);
   assert.equal(selected.data.session.state.budget.amount_krw,amount);
@@ -147,7 +148,7 @@ test('a short acknowledgment keeps the budget question and chips available witho
  const reply=await send(body({session,text:'ㅇㅇ',history:[{role:'assistant',text:'얼마까지 쓰고 싶으세요?'}]}));
  assert.equal(reply.status,200);
  assert.equal(reply.data.routing.llmCalls,0);
- assert.deepEqual(reply.data.view.question.choices,['5만 원','10만 원','20만 원']);
+ assert.deepEqual(reply.data.view.question.choices,['5만 원','10만 원','15만 원']);
  const selected=await send(body({session:reply.data.session,text:'10만 원',source:'quick_reply'}));
  assert.equal(selected.data.session.state.budget.amount_krw,100000);
  assert.equal(selected.data.view.question.key,'shipping');

@@ -26,7 +26,8 @@ test('a rephrased budget question keeps amount buttons and an amount resolves it
  const clarification='예산은 얼마까지 생각하시나요?';
  const state={...singleInitial(),recipients:['부모님'],occasion:'명절'};
  const session={state,issues:[clarification]};
- assert.deepEqual(singleQuestion(session),{key:'amount',text:clarification,choices:['5만 원','10만 원','20만 원']});
+ // Parents at a holiday: the usual range (lib/price-bands.mjs) becomes the hint and the buttons.
+ assert.deepEqual(singleQuestion(session),{key:'amount',text:`${clarification} 부모님 명절 선물은 보통 5만 원~15만 원 정도예요.`,choices:['5만 원','10만 원','15만 원']});
  const turn=fastRuleTurn({...session,text:'10만 원',source:'quick_reply'},products);
  assert.equal(turn.session.state.budget.amount_krw,100000);
  assert.deepEqual(turn.session.issues,[]);

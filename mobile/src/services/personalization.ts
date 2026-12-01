@@ -1,61 +1,116 @@
 import { normalizeConditions } from '../../../lib/condition-compat.mjs';
-import { CATEGORY_NAMES, CATEGORIES } from '../../../lib/catalog.mjs';
+import { CATEGORY_NAMES } from '../../../lib/catalog.mjs';
 import { validateState } from '../../../lib/llm.mjs';
+import { applyOutcome, AVOID_TAGS, confidence, factsToConditions, mergeFacts, proposeFacts, PRIOR, RECALL_CONFIDENCE, validateFact } from '../../../lib/memory.mjs';
 import { decodeGifts } from '../storage.ts';
 import { extract, initial } from '../../../lib/engine.mjs';
+import { singleInitial } from '../../../lib/single-gift.mjs';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CalendarEvent, ChatSession, Conditions, Gift } from '../domain.ts';
 
-export type RecipientMemory = {
-  recipient: string;
-  preferences: string[];
-  excluded_categories: string[];
-  excluded_ingredients: string[];
-  updatedAt: string;
+import { RELATIONS, relationOf } from '../../../lib/price-bands.mjs';
+export { RELATIONS, relationOf };
+export type Relation = '부모님' | '연인' | '친구' | '직장동료' | '아이' | '기타';
+export type Person = { id: string; name: string; relation: Relation; created_at: string };
+export type FactKind = 'preference' | 'excluded_category' | 'allergy' | 'profile';
+export type SourceType = keyof typeof PRIOR;
+export type MemoryFact = {
+  id: string; person_id: string; kind: FactKind; value: string; polarity: 1 | -1; source_type: SourceType;
+  alpha: number; beta: number; valid_from: string; valid_to: string | null; superseded_by: string | null;
 };
-export type PurchaseRecord = {
-  id: string;
-  recipient: string;
-  gift: Gift;
-  feedback: 'unknown' | 'liked' | 'disliked';
-  source: 'user_reported';
-  recordedAt: string;
+export type GiftOutcome = 'unknown' | 'liked' | 'disliked';
+export type GiftEvent = {
+  id: string; person_id: string; occasion: string | null; product_id: string; snapshot: Gift;
+  given_on: string; outcome: GiftOutcome; outcome_at: string | null;
 };
-export type Personalization = { memories: RecipientMemory[]; purchases: PurchaseRecord[] };
-export const emptyPersonalization = (): Personalization => ({ memories: [], purchases: [] });
+export type Personalization = { persons: Person[]; facts: MemoryFact[]; giftEvents: GiftEvent[] };
+type Uuid = () => string;
+
+export const emptyPersonalization = (): Personalization => ({ persons: [], facts: [], giftEvents: [] });
 const unique = (values: string[]) => [...new Set(values)];
 const recipientAliases: Record<string, string> = {
   어머니: '어머니', 엄마: '어머니', 아버지: '아버지', 아빠: '아버지',
   부모님: '부모님', 처가: '처가', 교수님: '교수님', '직장 상사': '직장 상사', 친구: '친구',
+  // Listed so "친구" inside them is not read as a second, different person.
+  여자친구: '여자친구', 여친: '여자친구', 남자친구: '남자친구', 남친: '남자친구',
 };
-export function recipientsInText(text: string) {
-  return unique(Object.entries(recipientAliases).filter(([word]) => text.includes(word)).map(([, name]) => name));
+// Stored person names count as recipients too, so "할머니" is recognised after it was remembered once.
+export function recipientsInText(text: string, known: string[] = []) {
+  const words: [string, string][] = [...Object.entries(recipientAliases), ...known.map(name => [name, name] as [string, string])];
+  const hits = words.filter(([word]) => text.includes(word));
+  // "여자친구" also contains "친구": a word inside a longer matched word is not a second person.
+  return unique(hits.filter(([word]) => !hits.some(([other]) => other !== word && other.includes(word))).map(([, name]) => name));
 }
 export const canonicalRecipient = (name: string) => recipientAliases[name.trim()] ?? name.trim();
 const canonicalRecipients = (names: string[]) => unique(names.map(canonicalRecipient));
 
-export function rememberConditions(data: Personalization, state: Conditions, now: string, issues: string[] = []): Personalization {
-  state = normalizeConditions(state).state;
-  if (state.recipients.length !== 1) throw new Error('한 명의 수령인을 정한 뒤 기억해주세요.');
-  if (issues.length) throw new Error('확인 중인 질문에 답한 뒤 조건을 기억해주세요.');
-  const recipient = canonicalRecipient(state.recipients[0]);
-  if (!recipient) throw new Error('받는 분을 입력해주세요.');
-  const old = data.memories.find(m => canonicalRecipient(m.recipient) === recipient);
-  const memory: RecipientMemory = {
-    recipient, preferences: [...state.preferences], excluded_categories: [...state.excluded_categories],
-    excluded_ingredients: unique([...(old?.excluded_ingredients ?? []), ...state.excluded_ingredients]), updatedAt: now,
-  };
-  validateState({ ...state, recipients: [recipient], ...memoryConditions(memory) });
-  const rest = data.memories.filter(m => canonicalRecipient(m.recipient) !== recipient);
-  if (rest.length >= 100) throw new Error('기억은 100명까지 저장할 수 있어요. 기존 기억을 직접 삭제한 뒤 저장해주세요.');
-  return { ...data, memories: [memory, ...rest] };
+const active = (fact: MemoryFact) => fact.valid_to == null;
+export const personNamed = (data: Personalization, name: string) => data.persons.find(p => p.name === canonicalRecipient(name));
+export const activeFacts = (data: Personalization, personId: string) => data.facts.filter(f => f.person_id === personId && active(f));
+function ensurePerson(data: Personalization, name: string, now: string, uuid: Uuid): [Personalization, Person] {
+  const existing = personNamed(data, name);
+  if (existing) return [data, existing];
+  if (data.persons.length >= 100) throw new Error('받는 사람은 100명까지 기억할 수 있어요. 기존 사람을 삭제한 뒤 다시 시도해주세요.');
+  const canonical = canonicalRecipient(name);
+  const person: Person = { id: uuid(), name: canonical, relation: relationOf(canonical) as Relation, created_at: now };
+  return [{ ...data, persons: [person, ...data.persons] }, person];
 }
+
+// Facts confirmed by one turn: what the giver said about the single recipient is remembered for next time.
+// `before` is the chat state before memory was applied; facts already remembered are not counted again,
+// so recalling a memory into a new chat never raises its own confidence.
+export function rememberTurn(data: Personalization, before: ChatSession, after: ChatSession, now: string, uuid: Uuid): Personalization {
+  const known = after.state.recipients.length === 1 ? personNamed(data, after.state.recipients[0]) : undefined;
+  const remembered = known ? activeFacts(data, known.id) : [];
+  const proposals = proposeFacts(before, after).filter(p => !remembered.some(f => f.kind === p.kind && f.value === p.value && f.polarity === p.polarity));
+  if (!proposals.length) return data;
+  const [withPerson, person] = ensurePerson(data, after.state.recipients[0], now, uuid);
+  const facts = mergeFacts(withPerson.facts, proposals.map(p => ({ ...p, id: uuid(), person_id: person.id })), now) as MemoryFact[];
+  return { ...withPerson, facts };
+}
+
+// The giver corrects a remembered taste: the old fact is retired, the opposite one recorded.
+export function flipFact(data: Personalization, id: string, now: string, uuid: Uuid): Personalization {
+  const fact = data.facts.find(f => f.id === id && active(f));
+  if (!fact || fact.kind !== 'preference') return data;
+  // mergeFacts retires the old fact (same value, opposite polarity) and records the new one.
+  return { ...data, facts: mergeFacts(data.facts, [{ id: uuid(), person_id: fact.person_id, kind: fact.kind, value: fact.value, polarity: -fact.polarity, source_type: 'stated_by_giver' }], now) as MemoryFact[] };
+}
+// Deleting is the user's right: rows are removed, not retired.
+export function deleteFact(data: Personalization, id: string): Personalization {
+  return { ...data, facts: data.facts.filter(f => f.id !== id).map(f => f.superseded_by === id ? { ...f, superseded_by: null } : f) };
+}
+export function deletePerson(data: Personalization, id: string): Personalization {
+  return { persons: data.persons.filter(p => p.id !== id), facts: data.facts.filter(f => f.person_id !== id), giftEvents: data.giftEvents.filter(e => e.person_id !== id) };
+}
+// The giver's calendar day, not the UTC one (KST evening is still "today").
+const localDate = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export function recordGift(data: Personalization, name: string, gift: Gift, occasion: string | null, now: string, uuid: Uuid): Personalization {
+  const [withPerson, person] = ensurePerson(data, name, now, uuid);
+  // Only what memory needs: the name to show and the category the reaction teaches.
+  const snapshot: Gift = { id: gift.id, name: gift.name, category: gift.category, price: gift.price, description: '', icon: gift.icon, ...(gift.source ? { source: gift.source } : {}) };
+  const event: GiftEvent = { id: uuid(), person_id: person.id, occasion, product_id: `${gift.source ?? 'prototype'}:${gift.id}`, snapshot, given_on: localDate(now), outcome: 'unknown', outcome_at: null };
+  return { ...withPerson, giftEvents: [event, ...withPerson.giftEvents].slice(0, 200) };
+}
+// An outcome is recorded once; changing it later would count the same reaction twice.
+export function setGiftOutcome(data: Personalization, id: string, outcome: 'liked' | 'disliked', now: string, uuid: Uuid): Personalization {
+  const event = data.giftEvents.find(e => e.id === id);
+  if (!event || event.outcome !== 'unknown') return data;
+  const category = categoryKeys[event.snapshot.category] ?? event.snapshot.category;
+  const facts = applyOutcome(data.facts, { id: uuid(), person_id: event.person_id, snapshot: { category }, outcome, outcome_at: now }) as MemoryFact[];
+  return { ...data, facts, giftEvents: data.giftEvents.map(e => e.id === id ? { ...e, outcome, outcome_at: now } : e) };
+}
+export function deleteGift(data: Personalization, id: string): Personalization {
+  return { ...data, giftEvents: data.giftEvents.filter(e => e.id !== id) };
+}
+
 const categoryKeys: Record<string, string> = { ...Object.fromEntries(Object.entries(CATEGORY_NAMES).map(([key, label]) => [label, key])), 과일: 'food', 한과: 'snack', 견과류: 'food', 차: 'coffee_tea', 커피: 'coffee_tea', 오일: 'food', 기름: 'food', 전통차: 'coffee_tea', '신선 과일': 'food', fruit: 'food', hangwa: 'snack', nuts: 'food', tea: 'coffee_tea', coffee: 'coffee_tea', oil: 'food' };
-// Current explicit preferences outrank inferred purchase preferences. Never infer allergies from purchases.
-// clientInference=false (agent mode) leaves reading tastes from the message and from liked purchases to
-// the server: its attribution knows whose taste a phrase is, a whole-message extract does not. It also leaves
-// messages naming several people ("아빠랑 엄마 중에 한 분이…") to the server instead of switching recipients.
+// Current explicit preferences outrank remembered ones. Allergies are never inferred from gifts.
+// clientInference=false (agent mode) leaves reading tastes from the message to the server: its attribution
+// knows whose taste a phrase is, a whole-message extract does not. It also leaves messages naming several
+// people ("아빠랑 엄마 중에 한 분이…") to the server instead of switching recipients.
 export function personalizeSession(session: ChatSession, data: Personalization, text = '', recipientsOverride?: string[], clientInference = true) {
-  const found = recipientsInText(text);
+  const found = recipientsInText(text, data.persons.map(p => p.name));
   const mentioned = clientInference || found.length <= 1 ? found : [];
   const recipients = canonicalRecipients(recipientsOverride ?? (mentioned.length ? mentioned : session.state.recipients));
   const recall = JSON.stringify(recipients) !== JSON.stringify(canonicalRecipients(session.state.recipients));
@@ -64,71 +119,40 @@ export function personalizeSession(session: ChatSession, data: Personalization, 
   const reasons: string[] = [];
   if (recipients.length !== 1) return { session: { state, issues: prepared.issues }, reasons };
   const recipient = state.recipients[0];
-  const memory = data.memories.find(m => canonicalRecipient(m.recipient) === recipient);
-  if (memory && recall) {
-    const remembered = normalizeConditions({ ...initialMemoryState(), ...memoryConditions(memory) }).state;
-    state.excluded_ingredients = unique([...state.excluded_ingredients, ...remembered.excluded_ingredients]);
-    state.excluded_categories = unique([...state.excluded_categories, ...remembered.excluded_categories]);
-    if (!state.preferences.length) state.preferences = [...remembered.preferences];
-    reasons.push(`${recipient}의 저장된 선호·제외 조건을 반영했어요.`);
-  }
   const explicit = clientInference ? (extract(text, initial()).patch as Partial<Conditions>).preferences : undefined;
   if (clientInference && explicit?.length) state.preferences = explicit;
-  if (clientInference && recall && !state.preferences.length) {
-    const liked = data.purchases.filter(p => canonicalRecipient(p.recipient) === recipient && p.feedback === 'liked');
-    const preferences = unique(liked.map(p => categoryKeys[p.gift.category] ?? ((CATEGORIES as readonly string[]).includes(p.gift.category) ? p.gift.category : '')).filter(Boolean));
-    if (preferences.length) {
-      state.preferences = preferences.map(category => `category:${category}`);
-      reasons.push(`${recipient}에게 구매 후 만족했다고 등록한 상품의 종류를 참고했어요.`);
-    }
+  const person = personNamed(data, recipient);
+  if (person && recall) {
+    // Constraints (allergies, exclusions, profile) become conditions; tastes go to ranking via memoryContext.
+    const before = JSON.stringify(state);
+    Object.assign(state, factsToConditions(activeFacts(data, person.id), state));
+    if (JSON.stringify(state) !== before || memoryContext(data, recipients)?.facts.some(f => f.polarity > 0 && f.confidence > RECALL_CONFIDENCE)) reasons.push(`${recipient}의 저장된 조건을 반영했어요.`);
   }
   validateState(state);
   return { session: { state, issues: prepared.issues }, reasons };
 }
 
-export function decodePersonalization(raw: string | null): Personalization {
-  if (!raw) return emptyPersonalization();
-  const data = JSON.parse(raw) as Personalization;
-  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
-  if (!data || !Array.isArray(data.memories) || !Array.isArray(data.purchases) || data.memories.length > 100 || data.purchases.length > 100 ||
-    data.memories.some(m => !m || typeof m.recipient !== 'string' || !m.recipient.trim() || !strings(m.preferences) || !strings(m.excluded_categories) || !strings(m.excluded_ingredients) || typeof m.updatedAt !== 'string') ||
-    data.purchases.some(p => !p || typeof p.id !== 'string' || typeof p.recipient !== 'string' || !p.recipient.trim() || p.source !== 'user_reported' || !['unknown', 'liked', 'disliked'].includes(p.feedback) || typeof p.recordedAt !== 'string' || !p.gift || typeof p.gift.id !== 'string' || typeof p.gift.name !== 'string' || typeof p.gift.category !== 'string')) throw new Error('개인화 기록을 읽을 수 없어요.');
-  data.memories = data.memories.map(memory => {
-    const normalized = normalizeConditions({ ...initialMemoryState(), ...memoryConditions(memory) }).state;
-    return { ...memory, preferences: normalized.preferences, excluded_categories: normalized.excluded_categories, excluded_ingredients: normalized.excluded_ingredients };
-  });
-  for (const memory of data.memories) validateState({ ...initialMemoryState(), recipients: [canonicalRecipient(memory.recipient)], ...memoryConditions(memory) });
-  if (new Set(data.memories.map(m => canonicalRecipient(m.recipient))).size !== data.memories.length || new Set(data.purchases.map(p => p.id)).size !== data.purchases.length) throw new Error('개인화 기록의 식별자가 중복돼요.');
-  if (decodeGifts(JSON.stringify(data.purchases.map(p => p.gift))).length !== data.purchases.length) throw new Error('구매 상품 정보가 올바르지 않아요.');
-  return { memories: data.memories.map(m => ({ ...m, recipient: canonicalRecipient(m.recipient) })), purchases: data.purchases.map(p => ({ ...p, recipient: canonicalRecipient(p.recipient) })) };
-}
-export function createPersonalizationRepository(storage: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> }, owner: string | null) {
-  const key = `pass.personalization.v1.${owner ? `account:${owner}` : 'guest'}`;
-  let loaded = false;
-  let writes = Promise.resolve();
-  return {
-    async load() { loaded = false; await writes; const data = decodePersonalization(await storage.getItem(key)); loaded = true; return data; },
-    save(data: Personalization) {
-      if (!loaded) return Promise.reject(new Error('먼저 개인화 기록을 불러와주세요.'));
-      let snapshot: string;
-      try { snapshot = JSON.stringify(decodePersonalization(JSON.stringify(data))); }
-      catch (error) { return Promise.reject(error); }
-      const task = writes.then(() => storage.setItem(key, snapshot));
-      writes = task.catch(() => {});
-      return task;
-    },
-  };
+// What a chat request carries for ranking: this person's remembered tastes with confidence, and
+// products given within the past year (lib/memory.mjs validateMemoryContext is the server-side contract).
+export type MemoryContext = { facts: { kind: 'preference'; value: string; polarity: 1 | -1; source_type: SourceType; confidence: number }[]; given: string[] };
+export function memoryContext(data: Personalization, recipients: string[], now = new Date().toISOString()): MemoryContext | null {
+  const person = recipients.length === 1 ? personNamed(data, recipients[0]) : undefined;
+  if (!person) return null;
+  const facts = activeFacts(data, person.id).filter(f => f.kind === 'preference' && !AVOID_TAGS.includes(f.value)).slice(0, 60)
+    .map(f => ({ kind: 'preference' as const, value: f.value, polarity: f.polarity, source_type: f.source_type, confidence: Math.round(confidence(f) * 100) / 100 }));
+  const since = Date.parse(now) - 365 * 864e5;
+  const given = unique(data.giftEvents.filter(e => e.person_id === person.id && Date.parse(e.given_on) >= since).map(e => e.snapshot.id)).slice(0, 50);
+  return facts.length || given.length ? { facts, given } : null;
 }
 
 // Even an LLM patch or condition editor cannot silently remove a remembered allergy.
 export function protectRememberedAllergies(session: ChatSession, data: Personalization): ChatSession {
   const recipients = canonicalRecipients(session.state.recipients);
   const normalized = { ...session, state: { ...normalizeConditions(session.state).state, recipients } };
-  if (recipients.length !== 1) return normalized;
-  const memory = data.memories.find(m => canonicalRecipient(m.recipient) === recipients[0]);
-  if (!memory) return normalized;
-  const remembered = normalizeConditions({ ...initialMemoryState(), ...memoryConditions(memory) }).state;
-  const result = { ...normalized, state: { ...normalized.state, excluded_ingredients: unique([...normalized.state.excluded_ingredients, ...remembered.excluded_ingredients]) } };
+  const person = recipients.length === 1 ? personNamed(data, recipients[0]) : undefined;
+  if (!person) return normalized;
+  const allergies = activeFacts(data, person.id).filter(f => f.kind === 'allergy' && f.polarity === 1).map(f => f.value);
+  const result = { ...normalized, state: { ...normalized.state, excluded_ingredients: unique([...normalized.state.excluded_ingredients, ...allergies]) } };
   validateState(result.state);
   return result;
 }
@@ -142,13 +166,6 @@ export function switchRecipient(session: ChatSession, recipients: string[]): Cha
   return { state: { ...structuredClone(session.state), recipients: names, preferences: [], excluded_categories: [], excluded_ingredients: [] }, issues: [] };
 }
 
-function initialMemoryState(): Conditions {
-  return { recipients: [], occasion: null, budget: { amount_krw: null, shipping_included: null }, preferences: [], excluded_categories: [], excluded_ingredients: [], brand: null, delivery_by: null, packaging: null };
-}
-function memoryConditions(memory: RecipientMemory) {
-  return { preferences: memory.preferences, excluded_categories: memory.excluded_categories, excluded_ingredients: memory.excluded_ingredients };
-}
-
 // A model must not silently change the explicit target, including when asked to change other conditions.
 export function assertSameRecipient(request: ChatSession, response: ChatSession) {
   if (request.state.recipients.length && JSON.stringify(canonicalRecipients(request.state.recipients)) !== JSON.stringify(canonicalRecipients(response.state.recipients))) {
@@ -159,22 +176,126 @@ export function assertSameRecipient(request: ChatSession, response: ChatSession)
 export function recipientCalendar(recipients: string[], events: CalendarEvent[]) {
   if (recipients.length !== 1) return [];
   const recipient = canonicalRecipient(recipients[0]);
-  const names = Object.entries(recipientAliases).filter(([, value]) => value === recipient).map(([name]) => name);
+  const names = unique([recipient, ...Object.entries(recipientAliases).filter(([, value]) => value === recipient).map(([name]) => name)]);
   return events.filter(e => names.some(name => e.title.includes(name))).slice(0, 40).map(({ title, date, kind }) => ({ title: title.slice(0, 60), date, kind }));
 }
 
-// Historical context for analysis. Live chat uses only recipientCalendar.
-export function agentContext(data: Personalization, recipients: string[], events: CalendarEvent[]) {
-  if (recipients.length !== 1) return { memory: null, purchases: [], calendar: [] };
-  const recipient = canonicalRecipient(recipients[0]);
-  const memory = data.memories.find(m => canonicalRecipient(m.recipient) === recipient);
-  const purchases = data.purchases.filter(p => canonicalRecipient(p.recipient) === recipient).flatMap(p => {
-    const category = categoryKeys[p.gift.category] ?? ((CATEGORIES as readonly string[]).includes(p.gift.category) ? p.gift.category : '');
-    return category && Number.isSafeInteger(p.gift.price) ? [{ category, price_krw: p.gift.price, feedback: p.feedback }] : [];
-  });
+// ── Storage ────────────────────────────────────────────────────────────────
+const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+export function decodePersonalization(raw: string | null): Personalization {
+  if (!raw) return emptyPersonalization();
+  const data = JSON.parse(raw) as Personalization;
+  if (!data || !Array.isArray(data.persons) || !Array.isArray(data.facts) || !Array.isArray(data.giftEvents) ||
+    data.persons.length > 100 || data.facts.length > 5000 || data.giftEvents.length > 200 ||
+    data.persons.some(p => !p || !text(p.id) || !text(p.name) || !(RELATIONS as readonly string[]).includes(p.relation) || !text(p.created_at)) ||
+    data.facts.some(f => !f || !text(f.id) || !data.persons.some(p => p.id === f.person_id) || !Number.isInteger(f.alpha) || !Number.isInteger(f.beta) || f.alpha < 1 || f.beta < 1 || !text(f.valid_from)) ||
+    data.giftEvents.some(e => !e || !text(e.id) || !data.persons.some(p => p.id === e.person_id) || !['unknown', 'liked', 'disliked'].includes(e.outcome) || !text(e.given_on) || !text(e.product_id))) throw new Error('받는 사람 기억을 읽을 수 없어요.');
+  for (const fact of data.facts) validateFact(fact);
+  if (new Set(data.persons.map(p => p.name)).size !== data.persons.length || new Set([...data.persons, ...data.facts, ...data.giftEvents].map(x => x.id)).size !== data.persons.length + data.facts.length + data.giftEvents.length) throw new Error('받는 사람 기억의 식별자가 중복돼요.');
+  if (decodeGifts(JSON.stringify(data.giftEvents.map(e => e.snapshot))).length !== data.giftEvents.length) throw new Error('선물 기록의 상품 정보가 올바르지 않아요.');
+  for (const person of data.persons) {
+    const facts = activeFacts(data, person.id);
+    if (new Set(facts.map(f => `${f.kind}:${f.value}`)).size !== facts.length) throw new Error('같은 기억이 두 번 활성화되어 있어요.');
+  }
+  return data;
+}
+
+// v1 kept one condition snapshot per recipient plus reported purchases; each becomes v2 facts and gift events.
+type V1 = { memories: { recipient: string; preferences: string[]; excluded_categories: string[]; excluded_ingredients: string[]; updatedAt: string }[]; purchases: { id: string; recipient: string; gift: Gift; feedback: GiftOutcome; recordedAt: string }[] };
+export function migrateV1(raw: string, uuid: Uuid): Personalization {
+  const old = JSON.parse(raw) as V1;
+  if (!old || !Array.isArray(old.memories) || !Array.isArray(old.purchases)) throw new Error('이전 개인화 기록을 읽을 수 없어요.');
+  let data = emptyPersonalization();
+  for (const memory of old.memories) {
+    if (!text(memory?.recipient) || !strings(memory.preferences) || !strings(memory.excluded_categories) || !strings(memory.excluded_ingredients)) continue;
+    const at = text(memory.updatedAt) ? memory.updatedAt : new Date(0).toISOString();
+    const state = { ...singleInitial(), recipients: [canonicalRecipient(memory.recipient)], preferences: memory.preferences, excluded_categories: memory.excluded_categories, excluded_ingredients: memory.excluded_ingredients };
+    data = rememberTurn(data, { state: singleInitial(), issues: [] }, { state: normalizeConditions(state).state, issues: [] }, at, uuid);
+  }
+  for (const purchase of [...old.purchases].reverse()) {
+    if (!text(purchase?.recipient) || !purchase.gift || !text(purchase.recordedAt)) continue;
+    data = recordGift(data, purchase.recipient, purchase.gift, null, purchase.recordedAt, uuid);
+    if (purchase.feedback === 'liked' || purchase.feedback === 'disliked') data = setGiftOutcome(data, data.giftEvents[0].id, purchase.feedback, purchase.recordedAt, uuid);
+  }
+  return data;
+}
+
+export type PersonalizationRepository = { load(): Promise<Personalization>; save(data: Personalization): Promise<void> };
+type KeyValue = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
+export function createPersonalizationRepository(storage: KeyValue, owner: string | null, uuid: Uuid): PersonalizationRepository {
+  const scope = owner ? `account:${owner}` : 'guest';
+  const key = `pass.personalization.v2.${scope}`;
+  let loaded = false;
+  let writes = Promise.resolve();
   return {
-    memory: memory ? { preferences: memory.preferences, excluded_categories: memory.excluded_categories, excluded_ingredients: memory.excluded_ingredients } : null,
-    purchases: purchases.slice(-40),
-    calendar: recipientCalendar(recipients, events),
+    async load() {
+      loaded = false; await writes;
+      const raw = await storage.getItem(key);
+      const legacy = raw === null ? await storage.getItem(`pass.personalization.v1.${scope}`) : null;
+      const data = legacy ? migrateV1(legacy, uuid) : decodePersonalization(raw);
+      loaded = true;
+      return data;
+    },
+    save(data) {
+      if (!loaded) return Promise.reject(new Error('먼저 받는 사람 기억을 불러와주세요.'));
+      let snapshot: string;
+      try { snapshot = JSON.stringify(decodePersonalization(JSON.stringify(data))); }
+      catch (error) { return Promise.reject(error); }
+      const task = writes.then(() => storage.setItem(key, snapshot));
+      writes = task.catch(() => {});
+      return task;
+    },
+  };
+}
+
+// Signed-in memory lives in Supabase (person, memory_fact, gift_event; RLS limits rows to the owner).
+// Each save sends only rows that changed since the last acknowledged save.
+export function createCloudPersonalization(client: SupabaseClient, owner: string): PersonalizationRepository {
+  let previous = emptyPersonalization();
+  let loaded = false;
+  let writes = Promise.resolve();
+  const check = (result: { error: { message: string } | null }) => { if (result.error) throw new Error(result.error.message); };
+  const rows = async <T,>(table: string) => {
+    const result = await client.from(table).select('*').eq('user_id', owner).limit(5000);
+    check(result);
+    return (result.data ?? []) as (T & { user_id?: string })[];
+  };
+  const strip = <T extends { user_id?: string },>({ user_id: _owner, ...row }: T) => row;
+  async function sync(table: string, before: { id: string }[], after: { id: string }[]) {
+    const old = new Map(before.map(row => [row.id, JSON.stringify(row)]));
+    // Retire rows first: the one-active-fact index must never see the old and new fact active together.
+    const changed = after.filter(row => old.get(row.id) !== JSON.stringify(row))
+      .sort((a, b) => Number('valid_to' in b && b.valid_to != null) - Number('valid_to' in a && a.valid_to != null));
+    if (changed.length) check(await client.from(table).upsert(changed.map(row => ({ ...row, user_id: owner })), { onConflict: 'id' }));
+    const removed = before.filter(row => !after.some(next => next.id === row.id)).map(row => row.id);
+    if (removed.length) check(await client.from(table).delete().eq('user_id', owner).in('id', removed));
+  }
+  return {
+    async load() {
+      loaded = false; await writes;
+      const [persons, facts, giftEvents] = await Promise.all([rows<Person>('person'), rows<MemoryFact>('memory_fact'), rows<GiftEvent>('gift_event')]);
+      const data = decodePersonalization(JSON.stringify({
+        persons: persons.map(p => ({ id: p.id, name: p.name, relation: p.relation, created_at: p.created_at })),
+        facts: facts.map(strip), giftEvents: giftEvents.map(strip),
+      }));
+      previous = data; loaded = true;
+      return data;
+    },
+    save(data) {
+      if (!loaded) return Promise.reject(new Error('먼저 받는 사람 기억을 불러와주세요.'));
+      let next: Personalization;
+      try { next = decodePersonalization(JSON.stringify(data)); }
+      catch (error) { return Promise.reject(error); }
+      const task = writes.then(async () => {
+        // Parents before children on insert; children go with their person on delete (on delete cascade).
+        await sync('person', previous.persons, next.persons);
+        await sync('memory_fact', previous.facts.filter(f => next.persons.some(p => p.id === f.person_id)), next.facts);
+        await sync('gift_event', previous.giftEvents.filter(e => next.persons.some(p => p.id === e.person_id)), next.giftEvents);
+        previous = next;
+      });
+      writes = task.catch(() => {});
+      return task;
+    },
   };
 }

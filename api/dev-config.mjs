@@ -1,6 +1,6 @@
 import { resolveLlm } from '../lib/llm-provider.mjs';
 import { usableSetting } from './local-env.mjs';
-const modes=['langgraph-advisors','a-router','legacy','full-chat','full-chat-feedback-1','full-chat-feedback-2'];
+const modes=['a-router','legacy','full-chat','full-chat-feedback-1','full-chat-feedback-2'];
 export function localConfig(values,{nodeVersion=process.versions.node}={}) {
   const [major,minor]=nodeVersion.split('.').map(Number);
   if(major<22||major===22&&minor<13)throw Error('Node 22.13 이상이 필요합니다. Node를 업그레이드한 뒤 다시 실행하세요.');

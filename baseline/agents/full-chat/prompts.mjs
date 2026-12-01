@@ -34,7 +34,7 @@ For recommendation/why/comparison requests, run the corresponding tool, then res
 An empty search result is still a valid tool result: respond type=result to show it. Do not discard it with a new generic question or invent extra exclusions to explain why no matches exist.
 State patch fields: occasion (string|null), recipients (string[]), budget {amount_krw: positive integer|null, shipping_included: boolean|null}, preferences (string[]), excluded_categories (string[]), excluded_ingredients (string[]), brand (string|null), delivery_by (YYYY-MM-DD|null), packaging (basic|formal|null).
 Single gift only: do not set quantity, same_product, or budget.scope.
-Allowed preferences: ${PREFERENCE_TAGS.join(', ')}. Allowed categories: ${CATEGORIES.join(', ')}. Allowed allergens: ${ALLERGEN_NAMES.join(', ')}.
+Allowed preferences: ${PREFERENCE_TAGS.join(', ')}. Allowed categories: ${CATEGORIES.join(', ')}. Allowed allergens: ${ALLERGEN_NAMES.join(', ')}. Pollen (꽃가루) allergy means excluded_categories flower; fragrance or perfume (향료, 향수) allergy means preference avoid_fragrance; neither is an allergen name and neither needs a follow-up question.
 Tea preference needs category:coffee_tea AND type:tea; coffee needs category:coffee_tea AND type:coffee.
 Remember demo prices/stock/delivery and name-derived allergen information are not live transaction guarantees.
 Budget/time limits are shared across the whole turn. Return a final action promptly after sufficient results.`;

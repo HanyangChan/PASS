@@ -8,7 +8,10 @@ export type ReasonItem = {
   category?: string; sweetness?: string; packaging?: string; arrival_date?: string;
   rating_count?: number; popularity?: number;
   name?: string; name_en?: string; gift_set?: boolean; feedback_score?: number;
+  memory_source?: string; recently_given?: boolean; over_band?: boolean;
 };
+// Where a remembered taste came from, so the giver can tell a stated taste from a learned one.
+const MEMORY_SOURCE: Record<string, string> = { stated_by_giver: '말씀하신 취향', self_stated: '받는 분이 말한 취향', observed_outcome: '지난 선물 반응', inferred: '추정한 취향' };
 const names = CATEGORY_NAMES as Record<string, string>;
 const money = (amount: number) => amount % 10000 === 0 ? `${amount / 10000}만 원` : `${amount.toLocaleString('ko-KR')}원`;
 
@@ -17,6 +20,9 @@ const money = (amount: number) => amount % 10000 === 0 ? `${amount / 10000}만 �
 export function cardReason(item: ReasonItem, conditions: Conditions): string {
   const category = item.category ? names[item.category] ?? item.category : '';
   const picks: (string | null)[] = [
+    item.recently_given ? '최근 1년 안에 드린 선물' : null,
+    item.over_band ? '관계에 비해 부담스러울 수 있어요' : null,
+    item.memory_source && MEMORY_SOURCE[item.memory_source] ? `${MEMORY_SOURCE[item.memory_source]}: ${category}` : null,
     // Past 👍/👎 moved this item; show the exact score change so the effect is visible.
     item.feedback_score ? `같은 상황의 상품 평가 반영 (${item.feedback_score > 0 ? '+' : ''}${item.feedback_score}점)` : null,
     conditions.occasion === '명절' && isGiftSet(item) ? '명절 선물세트' : null,
