@@ -92,7 +92,7 @@ const st = StyleSheet.create({
   feedbackTitle: { marginTop: 0, flexShrink: 1 },
   title: { fontFamily: fonts.bold, fontSize: 17, lineHeight: 24, color: c.text },
   historyTitle: { marginTop: 12, marginBottom: 2 },
-  box: { backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 16, gap: 6 },
+  box: { backgroundColor: c.background, borderRadius: 14, padding: 16, gap: 6 },
   line: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: c.text },
   muted: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 20, color: c.muted },
   body: { marginTop: 8, gap: 6 },
