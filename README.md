@@ -8,87 +8,123 @@ Expo / React Native 기반 iOS·Android 선물 추천 앱입니다. 웹에서도
 
 ## 아키텍처
 
-[현재 운영 구조와 배포 설정](docs/architecture.md) · [구조도](https://temporary-prompt-sable-s15js3l.vercel.app/architecture.svg)
+PASS 앱은 A(규칙 우선), B(풀 에이전트), C(피드백 에이전트)를 같은 채팅 API에서 선택한다. 아래는 영문 Amazon 상품 30만 개 벤치마크에 사용한 구현이다. 최신 조회·후보 표시·재검색 경로의 소스는 벤치마크 브랜치에 있다. [실험 코드와 결과](https://github.com/HanyangChan/PASS/blob/edaf87345b270bde95ae056b82e81ad1e1e74918/README.md#실험-방법) · [운영 구조와 배포 설정](docs/architecture.md)
 
-### 1안: LLM Agent
+세 모드는 같은 상품 카탈로그와 PASS 추천 엔진으로 재고·예산·배송·제외 조건을 적용한다. 가상 예산 비교는 별도의 조건으로 계산하며, 현재 세션의 예산은 사용자가 변경을 요청할 때 갱신한다.
 
-**아래는 구현 예정인 설계입니다.** 현재 API의 LLM은 조건 추출을 담당하며, 아래의 도구 선택·반복 실행·재계획 루프는 아직 구현하지 않았습니다.
+### A · 규칙 우선 Router
 
-LLM Agent는 요청이 들어오면 필요한 질문·도구·종료 시점을 선택합니다. 상품 필터·정렬·가격 계산·예산 비교는 공통 PASS 엔진이 수행하고, 서버가 조건 변경과 도구 결과를 검증합니다. 추천뿐 아니라 조건 수정·추천 이유 설명·가상 예산 비교도 에이전트의 처리 대상입니다.
-
-```mermaid
-flowchart TB
-  ui["PASS 앱 / 웹"]
-  gate["인증 · 조건 상태 검증"]
-  agent["LLM Agent · 행동 선택"]
-  memory["Planning · Memory"]
-  tools["도구 인자 검증 · 호출 제한"]
-  engine["공통 PASS 추천 엔진"]
-  catalog[("상품 DB")]
-  observation["도구 결과 · 제약 검증"]
-  response["응답 검증 · 추천 / 질문 / 제안"]
-
-  ui -->|"사용자 요청"| gate
-  gate --> agent
-  agent <--> memory
-  agent -->|"도구 선택"| tools
-  tools --> engine
-  engine --- catalog
-  engine --> observation
-  observation -->|"관찰 · 필요 시 재계획"| agent
-  agent -->|"질문 또는 최종 응답"| response
-  response -->|"화면 표시"| ui
-```
-
-가상 예산 비교는 실제 조건을 바꾸지 않습니다. 예산·제외 조건 완화 제안은 사용자가 명시적으로 적용한 뒤 상태 버전을 확인해 반영합니다. 이미 명확하게 요청한 일반 조건 수정은 검증 후 반영하며, 대기 중에는 에이전트를 실행하지 않습니다.
-
-[LLM Agent 설계 README](docs/llm-agent/README.md) · [구조도 Mermaid 원본](docs/llm-agent/architecture.mmd)
-
-### 2안: Rule-based Hybrid
-
-**아래는 목표 구조이며, 규칙 우선 Router의 초기 구현은 [`baseline/agents/a-router/`](baseline/agents/a-router/README.md)에 있습니다. 로컬 API는 기본으로 이 구현을 사용하며 운영 서버 배포는 별도입니다.** 백엔드 Router가 요청 분류·함수 호출·종료를 결정합니다. 명확한 요청은 규칙 파서와 공통 PASS 엔진으로 처리하고, 해석이 어려운 요청에만 LLM을 제한적으로 호출합니다. LLM은 조건 후보를 반환하며 도구를 선택하거나 재계획 루프를 실행하지 않습니다.
+서버가 요청을 분류하고 다음 동작을 결정한다. 단순한 ASIN·상품명·모델명 조회는 카탈로그 인덱스에서 처리한다. 명확한 추천 조건은 규칙으로 적용하고, 해석이 필요한 문장에만 실험 설정의 LLM을 한 번 호출해 조건 후보를 만든다. 정확 상품을 하나로 좁히기 어려우면 색상이나 모델명을 묻는다.
 
 ```mermaid
-flowchart TB
-  ui["PASS 앱 / 웹"]
-  gate["인증 · 상태 버전 검증"]
-  router["Rule-based Router · 서버 제어"]
-  parser["규칙 파서 · 조건 상태"]
-  llm["필요 시 LLM 단일 호출"]
-  state["조건 후보 검증"]
-  engine["공통 PASS 추천 엔진"]
-  catalog[("상품 DB")]
-  result["결과 · 근거 검증"]
-  response["템플릿 우선 응답"]
+flowchart LR
+  entry(["채팅 요청<br/>인증·입력 검증"])
+  route{"규칙 우선<br/>Router"}
+  index["상품 인덱스 조회<br/>ASIN·상품명·모델명"]
+  rules["명확한 조건 파싱"]
+  interpret["LLM 1회 호출<br/>조건 후보 추출"]
+  engine["공통 PASS 엔진<br/>검증·필터링·정렬"]
+  answer(["추천 카드<br/>또는 확인 질문"])
 
-  ui --> gate --> router --> parser
-  parser -->|"명확한 조건"| state
-  parser -->|"해석이 어려운 요청"| llm
-  llm -->|"구조화된 후보"| state
-  state -->|"조건 충족"| engine
-  state -->|"추가 질문 필요"| response
-  engine --- catalog
-  engine --> result
-  result -->|"추천 또는 복구 안내"| response
-  router -->|"계산 불필요한 안내"| response
-  response -->|"화면 표시"| ui
+  entry --> route
+  route -->|정확 상품| index --> engine
+  route -->|해석 가능| rules --> engine
+  route -->|추가 해석| interpret --> engine
+  engine --> answer
 ```
 
-예산 비교·추천 근거는 1안과 같은 엔진 결과를 사용합니다. 템플릿을 우선 사용하고, 복잡한 설명에 LLM이 필요하면 서버가 정한 별도 단일 생성 단계로 호출한 뒤 근거를 검증합니다. 조건을 확정할 수 없으면 추정하지 않고 질문하며, 가상 비교와 변경 제안의 사용자 확인 정책도 1안과 같습니다.
+[A 실험 구현](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/api/router-agent.mjs)
 
-[Hybrid 설계 README](docs/rule-based-hybrid/README.md) · [구조도 Mermaid 원본](docs/rule-based-hybrid/architecture.mmd)
+### B · 풀 에이전트
 
-### 두 안의 비교 기준
+단순한 정확 상품 요청은 인덱스로 처리한다. 일반 대화에서는 모델이 현재 조건과 최근 대화를 바탕으로 조건 변경, 상품 조회, 설명, 가상 예산 비교 또는 확인 질문을 선택한다. 서버는 허용된 도구와 인자를 검증하고, 필요할 때만 도구 결과를 모델에 돌려보낸다. 상품을 하나로 특정할 수 없으면 조건을 충족하는 확인 후보를 최대 3개 표시한다.
 
-| 구분 | 1안: LLM Agent | 2안: Rule-based Hybrid |
-| --- | --- | --- |
-| 다음 행동·도구 선택 | LLM | 백엔드 규칙 |
-| LLM 사용 | 해석·행동 선택·응답 생성 | 필요한 해석·설명에 제한적 호출 |
-| 재계획 | 제한된 에이전트 루프 | 서버가 정의한 질문·실패 복구 정책 |
-| 추천·정렬·금액·예산 비교 | 공통 PASS 엔진 | 동일 PASS 엔진 |
-| 응답 | 근거 기반 LLM 생성 | 템플릿 우선 |
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 24
+---
+flowchart LR
+  entry(["채팅 요청<br/>인증·입력 검증"])
+  route{"단순한 정확<br/>상품 조회인가?"}
+  index["상품 인덱스 조회<br/>조건에 맞는 결과 확인"]
+  answer(["추천 카드 · 확인 후보<br/>질문 · 비교 · 설명"])
 
-비교의 핵심은 **LLM 호출 유무가 아니라 실행 제어 주체**입니다. 두 안은 같은 상품 DB·조건 검증·추천 엔진·예산 비교 기능을 공유하는 것을 목표로 합니다. LLM Agent 모드와 두 안의 비교 실험은 아직 구현하지 않았으며, 비용·속도·정확도·설명 이해도 차이는 구현 후 측정합니다.
+  subgraph run["행동과 도구 실행"]
+    direction TB
+    actor["LLM · 다음 행동 선택"]
+    tools["서버 검증과 PASS 엔진<br/>조건 적용·도구 실행"]
+    actor -->|행동 제안| tools
+    tools -.->|필요하면 도구 결과 전달| actor
+  end
+
+  entry --> route
+  route -->|정확 조회| index --> answer
+  route -->|일반 대화| run --> answer
+```
+
+[B 실험 구현](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/baseline/agents/full-chat/index.mjs)
+
+### C · 피드백 에이전트
+
+C는 B와 같은 상품 인덱스와 추천 엔진을 사용한다. 수령인 변경이나 제외 조건 수정처럼 검토가 필요한 행동은 검토자가 확인하고, 수정 근거를 행동 선택 모델에 전달한다. 행동당 검토는 최대 2회다. 실행 한도 안에서 요청을 어떻게 적용했는지 검토하고, 카드가 있으면 카탈로그 근거도 확인한다.
+
+복구 근거가 있는 빈 일반 추천은 예산·납기·제외 조건을 유지한 채 한 번 다시 검색한다. 고난도 실험에서 정확 상품도 첫 조회에서 못 찾았거나 후보가 여러 개이거나 검토에서 옵션 불일치가 확인되면 단서를 바탕으로 최대 한 번 재검색한다. 상품을 하나로 구분하기 어려우면 확인 질문과 후보를 표시한다.
+
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 18
+    rankSpacing: 24
+---
+flowchart LR
+  entry(["채팅 요청<br/>인증·입력 검증"])
+  route{"단순한 정확<br/>상품 조회인가?"}
+  index["상품 인덱스 조회"]
+  answer(["추천 카드 · 확인 후보<br/>질문 · 비교 · 설명"])
+
+  subgraph decisions["행동 선택과 피드백"]
+    direction TB
+    actor["LLM · 행동 선택"]
+    review["검토 LLM<br/>행동당 최대 2회"]
+    actor -->|검토 필요| review
+    review ==>|수정 피드백| actor
+  end
+
+  subgraph results["검색과 결과 검토"]
+    direction TB
+    engine["서버 검증·PASS 엔진"]
+    retry["제약 유지·1회 재검색"]
+    audit["요청·상품 근거 점검"]
+    repair["옵션 단서로 1회 재검색"]
+
+    engine -->|첫 결과| audit
+    engine -->|복구 가능| retry --> audit
+    audit -->|옵션 불일치·첫 재검색| repair
+  end
+
+  entry --> route
+  route -->|정확 조회| index --> results
+  route -->|일반 대화| decisions
+  decisions -->|행동 실행| results
+  results --> answer
+
+  linkStyle 1 stroke:#a855c8,stroke-width:3px
+```
+
+[C 행동 검토](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/baseline/agents/full-chat-feedback/index.mjs) · [결과 검토와 재검색](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/api/full-chat-agent.mjs)
+
+### 비교 기준
+
+| 구분 | A · 규칙 우선 | B · 풀 에이전트 | C · 피드백 에이전트 |
+|---|---|---|---|
+| 다음 행동 결정 | 서버 규칙 | 모델이 제안하고 서버가 검증 | 모델이 제안하고 필요한 행동을 추가 검토 |
+| 단순 정확 상품 조회 | 카탈로그 인덱스 | 카탈로그 인덱스 | 카탈로그 인덱스와 조건부 재검색 |
+| 상품이 여러 개 일치할 때 | 확인 질문 | 확인 질문과 후보 최대 3개 | 근거가 있으면 재검색 후 확인 질문과 후보 최대 3개 |
+| 일반 추천의 빈 결과 | 조건 조정 안내 | 조건 조정 안내 | 복구 근거가 있으면 1회 재검색 |
 
 ## 수령인별 기억과 구매 이력
 
@@ -110,7 +146,7 @@ flowchart TB
 
 ## 에이전트 공통 베이스라인
 
-다섯 아키텍처가 공유하는 실행 가능한 추천 코어는 [`baseline/`](baseline/README.md)에 있다. 조건·세션·버전 검증, 질문, 고정 PASS 엔진, 원본 상태를 바꾸지 않는 예산 비교, 결과 제약 검증과 템플릿 응답을 제공한다. `a-router`는 설정으로 현재 앱 API에 연결했고 다른 에이전트의 연결은 후속 작업이며, 각 아키텍처는 같은 공통 코어에서 확장한다.
+다섯 아키텍처가 공유하는 실행 가능한 추천 코어는 [`baseline/`](baseline/README.md)에 있다. 조건·세션·버전 검증, 질문, 고정 PASS 엔진, 원본 상태를 바꾸지 않는 예산 비교, 결과 제약 검증과 템플릿 응답을 제공한다. 앱의 A·B·C 모드는 이 공통 코어를 확장해 채팅 API에 연결한다.
 
 ```sh
 npm --prefix baseline test
@@ -131,11 +167,11 @@ A안의 Supervisor·전문 서브 에이전트·종합 판단 초기 구현을 �
 
 ## PR 로컬 검토
 
-Node 22.13 이상에서 저장소 루트의 `npm run setup` → `npm run setup:local` → `npm run dev:api` 순으로 실행합니다. 웹은 다른 터미널에서 `npm --prefix mobile run web -- --port 8766`으로 시작합니다. A 규칙 모드가 기본이며 서버 채팅은 Supabase 로그인이 필요합니다. C/D에는 서버 LLM 키가 추가로 필요합니다. B는 규칙과 자문을 실행하고, 서버 키가 있으면 어려운 귀속 판단에 모델을 사용합니다. 기존 환경 파일은 덮어쓰지 않습니다. [설정·포트·CORS·상태 확인 안내](api/README.md#로컬-시험)를 참고하세요.
+Node 22.13 이상에서 저장소 루트의 `npm run setup` → `npm run setup:local` → `npm run dev:api` 순으로 실행합니다. 웹은 다른 터미널에서 `npm --prefix mobile run web -- --port 8766`으로 시작합니다. A 규칙 모드가 기본이며 서버 채팅은 Supabase 로그인이 필요합니다. B·C에는 서버 LLM 키가 필요합니다. 기존 환경 파일은 덮어쓰지 않습니다. [설정·포트·CORS·상태 확인 안내](api/README.md#로컬-시험)를 참고하세요.
 
 ## 상품 카탈로그 선택 (`CATALOG_SOURCE`)
 
-A~D 네 모드는 모두 API가 한 번 불러온 같은 상품 목록을 쓴다. 이 목록은 `CATALOG_SOURCE`로 고른다. 기본값은 `amazon`이라 설정하지 않으면 지금과 같다.
+앱의 A·B·C는 API가 한 번 불러온 같은 상품 목록을 쓴다. 이 목록은 `CATALOG_SOURCE`로 고른다. 기본값은 `amazon`이라 설정하지 않으면 지금과 같다.
 
 | 값 | 상품 |
 |---|---|
@@ -150,7 +186,7 @@ A~D 네 모드는 모두 API가 한 번 불러온 같은 상품 목록을 쓴다
 
 배포한 Worker에서는 `npx wrangler deploy --var CATALOG_SOURCE:web`(api 폴더)로 켠다.
 
-앱의 선물 랭킹 화면과 게스트 채팅도 같은 카탈로그를 쓴다. 앱은 시작할 때 채팅 서버(`EXPO_PUBLIC_CHAT_API_URL`)의 `/health`에서 `catalog` 값을 읽어 따라가므로 서버 쪽 설정 하나만 바꾸면 된다. 서버에 닿지 않으면 `mobile/.env.local`의 `EXPO_PUBLIC_CATALOG_SOURCE`(기본 `amazon`)를 쓴다. `/health`의 `catalog` 값이 `naver-web-v1`이면 웹 카탈로그가 켜진 것이다. 웹 카탈로그 카드는 실제 상품 사진을 보여준다. 사진은 팀 공유용으로 `supabase/seed/images-kr/`에 커밋되어 있어 pull만 하면 뜨고, 채팅 서버가 `/catalog-images/<파일>`로 내려준다(로컬 API와 배포 Worker static assets 모두, 논문 캡처에는 사용하지 않음). 사진을 다시 준비할 때는 `node scripts/catalog/web/images.mjs`. 배송비는 네이버 목록의 기본 배송비이고, 도착일·재고·포장은 아마존 카탈로그와 같은 규칙으로 만든 데모 값이다. 품목 필터(`ITEM_FILTER=on`, 기본 `off`)를 켜면, 사용자가 말한 품목(예: "카네이션", "한우")의 상품이 3개 이상일 때 그 상품만 남긴 목록으로 A~D 모든 모드가 추천한다. 점수 계산과 LLM 호출은 그대로다.
+앱의 선물 랭킹 화면과 게스트 채팅도 같은 카탈로그를 쓴다. 앱은 시작할 때 채팅 서버(`EXPO_PUBLIC_CHAT_API_URL`)의 `/health`에서 `catalog` 값을 읽어 따라가므로 서버 쪽 설정 하나만 바꾸면 된다. 서버에 닿지 않으면 `mobile/.env.local`의 `EXPO_PUBLIC_CATALOG_SOURCE`(기본 `amazon`)를 쓴다. `/health`의 `catalog` 값이 `naver-web-v1`이면 웹 카탈로그가 켜진 것이다. 웹 카탈로그 카드는 실제 상품 사진을 보여준다. 사진은 팀 공유용으로 `supabase/seed/images-kr/`에 커밋되어 있어 pull만 하면 뜨고, 채팅 서버가 `/catalog-images/<파일>`로 내려준다(로컬 API와 배포 Worker static assets 모두, 논문 캡처에는 사용하지 않음). 사진을 다시 준비할 때는 `node scripts/catalog/web/images.mjs`. 배송비는 네이버 목록의 기본 배송비이고, 도착일·재고·포장은 아마존 카탈로그와 같은 규칙으로 만든 데모 값이다. 품목 필터(`ITEM_FILTER=on`, 기본 `off`)를 켜면, 사용자가 말한 품목(예: "카네이션", "한우")의 상품이 3개 이상일 때 그 상품만 남긴 목록으로 A·B·C가 추천한다. 점수 계산과 LLM 호출은 그대로다.
 - 대화 중 품목이 바뀌면 가장 최근에 말한 품목을 따른다. "카네이션 말고 장미"처럼 말고·빼고·제외가 붙은 품목은 쓰지 않는다.
 - 한 글자 품목(배·김·꿀·떡·쌀)은 띄어 쓴 단어로만 인정한다. 그래서 배송·김치·떡볶이는 품목으로 읽지 않는다.
 - 현재 품목은 응답의 `session.item_filter`에, 적용 결과는 `itemFilter`에 담긴다. 켜는 방법은 `CATALOG_SOURCE`와 같다(`api/.dev.vars` 또는 `ITEM_FILTER=on npm run dev:api`).
