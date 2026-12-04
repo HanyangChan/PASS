@@ -120,20 +120,16 @@ const nav = [
   { key: 'calendar', label: '캘린더', Icon: CalendarIcon },
   { key: 'mypage', label: '마이페이지', Icon: User },
 ] as const;
+// Two rows that match how people think: who it is for, then which day.
 const homeCategories = [
-  { label: '생일', Icon: Cake },
-  { label: '결혼', Icon: Gem },
-  { label: '졸업', Icon: GraduationCap },
-  { label: '부모님', Icon: Users },
-  { label: '아이', Icon: Puzzle },
-  { label: '연인', Icon: Heart },
-  { label: '직장', Icon: Briefcase },
-  { label: '감사', Icon: HandHeart },
+  { title: '누구에게', items: [{ label: '부모님', Icon: Users }, { label: '아이', Icon: Puzzle }, { label: '연인', Icon: Heart }, { label: '직장', Icon: Briefcase }] },
+  { title: '어떤 날', items: [{ label: '생일', Icon: Cake }, { label: '결혼', Icon: Gem }, { label: '졸업', Icon: GraduationCap }, { label: '감사', Icon: HandHeart }] },
 ];
-function Button({ label, onPress }: { label: string; onPress: () => void }) {
+// Secondary or repeated actions use the soft tone so each view keeps one strong button.
+function Button({ label, onPress, soft = false }: { label: string; onPress: () => void; soft?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={s.button}>
-      <Text style={s.buttonText}>{label}</Text>
+    <Pressable accessibilityRole="button" onPress={onPress} style={[s.button, soft && s.softButton]}>
+      <Text style={[s.buttonText, soft && s.softButtonText]}>{label}</Text>
     </Pressable>
   );
 }
@@ -451,6 +447,9 @@ export function AppContent({
       ))}
     </ScrollView>
   );
+  // Show 20 at a time; a new filter starts from the top again.
+  const [rankingShown, setRankingShown] = useState(20);
+  useEffect(() => setRankingShown(20), [recipient, occasion, search, filter, priceLimit, sort]);
   const ranked = useMemo(() => selectGifts(rankingProducts, { recipient, occasion, search, filter, priceLimit, sort }),
     [rankingProducts, recipient, occasion, search, filter, priceLimit, sort]);
   const filterCategories = useMemo(() => [
@@ -518,7 +517,7 @@ export function AppContent({
                 ) : (
                   <View style={s.heroPlaceholder}>
                     {heroFailed ? (
-                      <Text style={s.subtitle}>사진을 불러오지 못했어요</Text>
+                      <GiftIcon size={48} color={c.subtle} />
                     ) : (
                       <GiftImage gift={detail} size={160} />
                     )}
@@ -578,7 +577,7 @@ export function AppContent({
                         }
                       />
                     ))}
-                    <Text style={s.small}>{detail.rating}{detail.source === 'engine' ? (detail.ratingCount ? ` · 리뷰 ${detail.ratingCount.toLocaleString('ko-KR')}개` : '') : ' · 데모 평점'}</Text>
+                    <Text style={s.small}>{detail.rating}{detail.source === 'engine' ? (detail.ratingCount ? ` · 리뷰 ${detail.ratingCount.toLocaleString('ko-KR')}개` : '') : ' · 연습용 평점'}</Text>
                   </View>
                 )}
                 <Text style={s.title}>{detail.name}</Text>
@@ -608,8 +607,8 @@ export function AppContent({
                 )}
                 <Text style={s.small}>
                   {detail.id.startsWith('searchapi-') ? '국내 쇼핑 검색 결과의 상품 정보예요. 실제 가격과 배송비는 판매처에서 확인해 주세요.' : detail.source === 'engine'
-                    ? '상품 정보: Kaggle Amazon Products Dataset (Lokesh Parab), CC BY-NC 4.0. 가격·배송은 데모 값이에요.'
-                    : '상품·가격·평점은 프로토타입용 정보예요. 실제 구매는 제공하지 않아요.'}
+                    ? '평점·가격은 연습용 자료예요. (출처: Kaggle Amazon Products Dataset, Lokesh Parab, CC BY-NC 4.0)'
+                    : '상품·가격·평점은 연습용 자료예요. 실제로 살 수는 없어요.'}
                 </Text>
               </View>
             </ScrollView>
@@ -727,8 +726,9 @@ export function AppContent({
                     style={s.button}
                   >
                     <Sparkles size={16} color={c.white} />
-                    <Text style={s.buttonText}>AI 선물 추천받기</Text>
+                    <Text style={s.buttonText}>선물 추천받기</Text>
                   </Pressable>
+                  <Text style={[s.small, s.greetingHint]}>질문 몇 개에 답하면 3개를 골라드려요</Text>
                 </View>
                 {upcomingEvents.length > 0 && (
                   <Pressable
@@ -749,9 +749,11 @@ export function AppContent({
                   </Pressable>
                 )}
                 <View style={s.homeSection}>
-                  <SectionHeader title="선물 카테고리" />
+                  <SectionHeader title="이런 선물을 찾고 있나요?" />
+                  {homeCategories.map(group => <View key={group.title}>
+                  <Text style={s.categoryGroup}>{group.title}</Text>
                   <View style={s.categoryGrid}>
-                    {homeCategories.map(({ label, Icon }) => (
+                    {group.items.map(({ label, Icon }) => (
                       <Pressable
                         key={label}
                         accessibilityRole="button"
@@ -766,6 +768,7 @@ export function AppContent({
                       </Pressable>
                     ))}
                   </View>
+                  </View>)}
                 </View>
                 <View style={s.homeSection}>
                   <SectionHeader
@@ -857,7 +860,7 @@ export function AppContent({
                   <View style={s.sectionHeader}>
                     <View style={s.flex}>
                       <Text style={s.sectionTitle}>{search.trim() ? '검색 결과' : recipient === '전체' ? '인기 선물' : `${recipient} 선물`}</Text>
-                      {!largeText && sort === '인기순' && <Text style={s.small}>카테고리별 리뷰 수 기준</Text>}
+                      {!largeText && sort === '인기순' && <Text style={s.small}>후기가 많은 순</Text>}
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -877,7 +880,8 @@ export function AppContent({
                       <ChevronDown size={18} color={c.muted} />
                     </Pressable>
                   </View>
-                  {cards(ranked, true)}
+                  {cards(ranked.slice(0, rankingShown), true)}
+                  {ranked.length > rankingShown && <View style={s.moreWrap}><Button soft label={`더 보기 (${ranked.length - rankingShown}개 더)`} onPress={() => setRankingShown(n => n + 20)} /></View>}
                   {!ranked.length && (
                     <View style={s.emptyCard}>
                       <Text style={s.subtitle}>검색 조건에 맞는 선물이 없어요.</Text>
@@ -888,7 +892,7 @@ export function AppContent({
                         setFilter('전체');
                         setPriceLimit(null);
                       }}>
-                        <Text style={s.actionText}>검색 조건 초기화</Text>
+                        <Text style={s.actionText}>처음부터 다시</Text>
                       </Pressable>
                     </View>
                   )}
@@ -931,6 +935,12 @@ export function AppContent({
                   <Text style={s.assistant}>
                     선물을 함께 골라볼게요. 누구에게 드릴 선물인가요?
                   </Text>
+                  {messages.length === 0 && <View style={s.chatGuide}>
+                    <Text style={s.chatGuideTitle}>이렇게 쓰면 돼요</Text>
+                    <Text style={s.chatGuideText}>• 아래 버튼을 누르기만 해도 돼요</Text>
+                    <Text style={s.chatGuideText}>• 말하듯 편하게 적어도 돼요. 예: 엄마 생신, 5만 원</Text>
+                    <Text style={s.chatGuideText}>• 마음에 안 들면 ‘다른 거 보여줘’라고 해 보세요</Text>
+                  </View>}
                   {!!chatError && <Text accessibilityRole="alert" style={s.note}>{chatError}</Text>}
                   {messages.map((m, i) => (
                     <Text
@@ -1076,7 +1086,7 @@ export function AppContent({
                   <View style={s.row}>
                     <View style={s.featureIcon}><User size={22} color={c.primary} /></View>
                     <View style={s.flex}>
-                      <Text style={s.sectionTitle}>{loggedIn ? (user?.email ?? '로그인한 사용자') : '게스트'}</Text>
+                      <Text style={s.sectionTitle}>{loggedIn ? (user?.email ?? '로그인한 사용자') : '로그인하지 않았어요'}</Text>
                       <Text style={s.small}>
                         {loggedIn ? '선물 기록과 대화는 계정에 저장돼요.' : '찜과 최근 본 선물은 이 기기에 저장돼요.'}
                       </Text>
@@ -1435,7 +1445,7 @@ function usePassState() {
     try {
       await feedbackPreference.save(owner, enabled);
     } catch {
-      setNotice('피드백 반영 설정을 기기에 저장하지 못했어요.');
+      setNotice('평가 반영 설정을 저장하지 못했어요.');
     } finally {
       setFeedbackSaving(false);
     }
@@ -1822,8 +1832,8 @@ const s = StyleSheet.create({
   disabled: { backgroundColor: c.segment },
   horizontal: { paddingHorizontal: 20, gap: 12 },
   sourceLink: { color: c.primary, fontFamily: f.medium, fontSize: 14, paddingVertical: 8 },
-  catalogBanner: { backgroundColor: '#FEF2F2', paddingVertical: 8, paddingHorizontal: 16 },
-  catalogBannerText: { color: '#B91C1C', fontFamily: f.medium, fontSize: 13, textAlign: 'center' },
+  catalogBanner: { backgroundColor: c.tint, paddingVertical: 8, paddingHorizontal: 16 },
+  catalogBannerText: { color: c.primary, fontFamily: f.medium, fontSize: 13, textAlign: 'center' },
   brandHeader: {
     ...(Platform.OS === 'web' ? { userSelect: 'none' } : {}),
     paddingHorizontal: 20,
@@ -1894,6 +1904,8 @@ const s = StyleSheet.create({
   },
   eventBannerEmoji: { fontSize: 20 },
   eventBannerText: { fontFamily: f.medium, fontSize: 14, color: c.text },
+  greetingHint: { marginTop: 10, textAlign: 'center' },
+  categoryGroup: { fontFamily: f.medium, fontSize: 14, color: c.muted, paddingHorizontal: 20, marginTop: 8, marginBottom: 8 },
   categoryGrid: {
     paddingHorizontal: 20,
     flexDirection: 'row',
@@ -1983,6 +1995,12 @@ const s = StyleSheet.create({
     borderRadius: 2,
   },
   chat: { paddingVertical: 16, gap: 16 },
+  moreWrap: { paddingHorizontal: 16, paddingVertical: 8 },
+  chatGuide: { marginHorizontal: 16, padding: 16, gap: 6, borderRadius: 16, backgroundColor: c.tint },
+  chatGuideTitle: { fontFamily: f.bold, fontSize: 15, color: c.primary },
+  chatGuideText: { fontFamily: f.regular, fontSize: 14, lineHeight: 22, color: c.text },
+  softButton: { minHeight: 48, backgroundColor: c.tint },
+  softButtonText: { color: c.primary, fontSize: 15 },
   assistant: {
     marginHorizontal: 16,
     paddingHorizontal: 16,
@@ -2098,7 +2116,7 @@ const s = StyleSheet.create({
     position: 'absolute',
     bottom: 12,
     left: 16,
-    backgroundColor: '#FAF8F4EE',
+    backgroundColor: '#FFFFFFEE',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,

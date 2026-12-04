@@ -301,7 +301,7 @@ const s = StyleSheet.create({
   agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
   agendaDate: { minWidth: 38, color: c.muted, fontFamily: f.medium, fontSize: 13 },
   dday: { color: c.primary, backgroundColor: c.tint, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontFamily: f.bold, fontSize: 12 },
-  overlay: { flex: 1, backgroundColor: '#261C1855', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  overlay: { flex: 1, backgroundColor: '#00000055', justifyContent: 'center', alignItems: 'center', padding: 16 },
   sheet: { backgroundColor: c.white, maxWidth: 448, width: '100%', maxHeight: '95%', borderRadius: 22, overflow: 'hidden' },
   form: { padding: 18, gap: 10 },
   formRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },

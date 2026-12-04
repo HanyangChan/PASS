@@ -40,18 +40,17 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
     <View style={st.wrap}>
       <View style={st.feedbackPanel}>
         <View style={st.feedbackHeader}>
-          <Text style={[st.title, st.feedbackTitle]}>지난 피드백 반영</Text>
+          <Text style={[st.title, st.feedbackTitle]}>내가 남긴 평가 반영</Text>
           <Switch
-            accessibilityLabel="지난 피드백 반영"
+            accessibilityLabel="내가 남긴 평가 반영"
             value={feedbackEnabled}
             disabled={feedbackToggleDisabled}
             onValueChange={onFeedbackChange}
           />
         </View>
         <Text style={st.muted}>{feedbackEnabled
-          ? '상품 평가는 같은 대화·같은 조건에서 다음 추천에 반영돼요. 다른 상황이나 대화에는 섞이지 않아요.'
-          : '저장된 피드백을 추천 순위에 반영하지 않아요.'}</Text>
-        {feedbackEnabled && <Text style={st.muted}>추천 카드의 👍/👎로 상품을 평가해요. 같은 선택을 다시 누르면 취소돼요.</Text>}
+          ? '추천 카드의 👍/👎는 같은 대화의 다음 추천에만 반영돼요.'
+          : '남긴 평가를 추천에 반영하지 않아요.'}</Text>
       </View>
       <Text style={[st.title, st.historyTitle]}>지난 대화 {chats.length}개</Text>
       {!!openError && <Text accessibilityRole="alert" style={st.muted}>{openError}</Text>}
