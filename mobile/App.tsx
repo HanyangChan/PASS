@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
+  BackHandler,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -45,6 +46,8 @@ import {
   Share2,
   ArrowUp,
   ChevronDown,
+  ChevronUp,
+  Check,
   ChevronRight,
   Star,
   ThumbsDown,
@@ -134,11 +137,12 @@ function MyPageMenu({ title, icon: Icon, expanded, onPress }: {
 }
 const conditionComparisonEnabled = false;
 const navItemHeight = 68;
+const rankingSortOptions = ['인기순', '낮은 가격순', '높은 가격순'] as const;
 const defaultRankingFilters = {
   recipient: '전체',
   occasion: '전체',
   filter: '전체',
-  sort: '인기순',
+  sort: rankingSortOptions[0] as typeof rankingSortOptions[number],
   priceLimit: null as number | null,
 };
 const nav = [
@@ -276,6 +280,30 @@ export function AppContent({
     setMyPageSection(current => current === section ? null : section);
   const [attachments, setAttachments] = useState<string[]>([]);
   const [draftFilters, setDraftFilters] = useState(defaultRankingFilters);
+  const [sortOptionsOpen, setSortOptionsOpen] = useState(false);
+  const sortButtonRef = useRef<View>(null);
+  const closeSortOptions = useCallback(() => {
+    setSortOptionsOpen(false);
+    if (Platform.OS === 'web') sortButtonRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!sortOptionsOpen) return;
+    if (Platform.OS === 'web') {
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeSortOptions();
+        }
+      };
+      document.addEventListener('keydown', onKeyDown);
+      return () => document.removeEventListener('keydown', onKeyDown);
+    }
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeSortOptions();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [sortOptionsOpen, closeSortOptions]);
   const [composerFocused, setComposerFocused] = useState(false);
   // The A/B/C slider starts folded so the chat has room; the line under the composer shows the mode.
   const [agentPanelOpen, setAgentPanelOpen] = useState(false);
@@ -848,6 +876,7 @@ export function AppContent({
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
+                        setSortOptionsOpen(false);
                         setDraftFilters({ recipient, occasion, filter, sort, priceLimit });
                         setShowFilter(true);
                       }}
@@ -891,23 +920,40 @@ export function AppContent({
                       {!largeText && sort === '인기순' && <Text style={s.small}>카테고리별 리뷰 수 기준</Text>}
                     </View>
                     <Pressable
+                      ref={sortButtonRef}
                       accessibilityRole="button"
-                      accessibilityLabel={`정렬: ${sort}. 눌러 변경`}
-                      onPress={() =>
-                        setSort(
-                          sort === '인기순'
-                            ? '낮은 가격순'
-                            : sort === '낮은 가격순'
-                              ? '높은 가격순'
-                              : '인기순',
-                        )
-                      }
-                      style={s.sort}
+                      accessibilityLabel={`정렬: ${sort}`}
+                      accessibilityState={{ expanded: sortOptionsOpen }}
+                      onPress={() => setSortOptionsOpen(open => !open)}
+                      style={[s.sortTrigger, sortOptionsOpen && s.sortTriggerOpen]}
                     >
-                      <Text style={s.small}>{sort}</Text>
-                      <ChevronDown size={18} color={c.muted} />
+                      <Text style={s.sortLabel}>{sort}</Text>
+                      {sortOptionsOpen ? <ChevronUp size={18} color={c.muted} /> : <ChevronDown size={18} color={c.muted} />}
                     </Pressable>
                   </View>
+                  {sortOptionsOpen && (
+                    <View style={s.sortOptions}>
+                      {rankingSortOptions.map(option => {
+                        const selected = option === sort;
+                        return (
+                          <Pressable
+                            key={option}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            {...(Platform.OS === 'web' ? { 'aria-pressed': selected } : {})}
+                            onPress={() => {
+                              setSort(option);
+                              closeSortOptions();
+                            }}
+                            style={[s.sortOption, selected && s.sortOptionSelected]}
+                          >
+                            <View style={s.sortCheck}>{selected && <Check size={16} color={c.primary} />}</View>
+                            <Text style={s.sortLabel}>{option}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
                   {cards(ranked, true)}
                   {!ranked.length && (
                     <View style={s.emptyCard}>
@@ -1260,7 +1306,7 @@ export function AppContent({
               {([
                 { title: '받는 분', key: 'recipient', options: rankingRecipientOptions },
                 { title: '선물 상황', key: 'occasion', options: rankingOccasionOptions },
-                { title: '정렬', key: 'sort', options: ['인기순', '낮은 가격순', '높은 가격순'] },
+                { title: '정렬', key: 'sort', options: rankingSortOptions },
                 { title: '상품군', key: 'filter', options: filterCategories },
               ] as const).map(({ title, key, options }) => (
                 <View key={key} style={s.filterGroup}>
@@ -1378,7 +1424,7 @@ function usePassState() {
     [search, setSearch] = useState(''),
     [filter, setFilter] = useState('전체'),
     [showFilter, setShowFilter] = useState(false),
-    [sort, setSort] = useState('인기순');
+    [sort, setSort] = useState(defaultRankingFilters.sort);
   const [session, setSession] = useState<ChatSession>(() => chatService.createSession()),
     [messages, setMessages] = useState<ChatMessage[]>([]),
     [input, setInput] = useState(''),
@@ -2001,6 +2047,20 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sort: { minHeight: 44, flexDirection: 'row', gap: 4, alignItems: 'center' },
+  sortTrigger: {
+    minWidth: 160, minHeight: 44, flexDirection: 'row', gap: 8, alignItems: 'center',
+    justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 6,
+    backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 12,
+  },
+  sortTriggerOpen: { borderColor: c.primary },
+  sortLabel: { flexShrink: 1, color: c.text, fontFamily: f.medium, fontSize: 13 },
+  sortOptions: {
+    alignSelf: 'flex-end', width: 160, marginHorizontal: 16, marginTop: -6, marginBottom: 11,
+    backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 12, padding: 4,
+  },
+  sortOption: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 8 },
+  sortOptionSelected: { backgroundColor: c.tint },
+  sortCheck: { width: 16 },
   rankingToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 10 },
   searchField: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 48, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: c.white },
   searchText: { minWidth: 0, minHeight: 44, color: c.text, fontFamily: f.regular, fontSize: 14 },
