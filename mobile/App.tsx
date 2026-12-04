@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
+  Dimensions,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -24,6 +25,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   type TextInput as NativeTextInput,
   View,
 } from 'react-native';
@@ -45,12 +47,20 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
+  Check,
+  CircleUser,
+  MessageCircle,
+  Brain,
+  ToggleLeft,
+  ALargeSmall,
+  Settings,
+  CircleHelp,
   Star,
   ThumbsDown,
   ThumbsUp,
   Calendar as CalendarIcon,
   Clock3,
-  LogIn,
   Cake,
   Gem,
   GraduationCap,
@@ -62,7 +72,7 @@ import {
 import SearchIcon from './assets/figma/search.svg';
 import FilterIcon from './assets/figma/filter.svg';
 import { colors as c, fonts as f } from './src/theme';
-import { LargeTextSwitch, Text, TextInput, useLargeText } from './src/Typography';
+import { LargeTextSwitch, Text, TextInput, useLargeText, useTextSize } from './src/Typography';
 import { CalendarScreen, ddayLabel, eventKindMeta } from './src/CalendarScreen';
 import { ChatTools } from './src/ChatTools';
 import { ChoiceSummary, memoryNotes, ThinkingSteps } from './src/ThinkingSteps';
@@ -121,6 +131,10 @@ const nav = [
   { key: 'mypage', label: '마이페이지', Icon: User },
 ] as const;
 // Two rows that match how people think: who it is for, then which day.
+// Home labels are short; the ranking filter uses its own recipient names.
+const sortOptions = ['인기순', '낮은 가격순', '높은 가격순'] as const;
+const sortHints: Record<string, string> = { 인기순: '후기가 많은 순', '낮은 가격순': '싼 것부터', '높은 가격순': '비싼 것부터' };
+const homeRecipient: Record<string, string> = { 부모님: '부모님', 아이: '아이', 연인: '연인', 직장: '직장동료' };
 const homeCategories = [
   { title: '누구에게', items: [{ label: '부모님', Icon: Users }, { label: '아이', Icon: Puzzle }, { label: '연인', Icon: Heart }, { label: '직장', Icon: Briefcase }] },
   { title: '어떤 날', items: [{ label: '생일', Icon: Cake }, { label: '결혼', Icon: Gem }, { label: '졸업', Icon: GraduationCap }, { label: '감사', Icon: HandHeart }] },
@@ -130,6 +144,19 @@ function Button({ label, onPress, soft = false }: { label: string; onPress: () =
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={[s.button, soft && s.softButton]}>
       <Text style={[s.buttonText, soft && s.softButtonText]}>{label}</Text>
+    </Pressable>
+  );
+}
+type MyPanel = 'saved' | 'recent' | 'chats' | 'memory' | 'feedback' | 'help';
+const myPanelTitles: Record<MyPanel, string> = { saved: '찜한 선물', recent: '최근 본 선물', chats: '지난 대화', memory: 'AI가 기억한 정보', feedback: '내가 남긴 평가 반영', help: '도움말' };
+// A list row that opens one item; the value on the right shows the current state before opening it.
+function MenuRow({ Icon, label, value, onPress }: { Icon: React.ComponentType<{ size?: number; color?: string }>; label: string; value?: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label} onPress={onPress} style={({ pressed }) => [s.menuRow, pressed && s.menuRowPressed]}>
+      <Icon size={20} color={c.muted} />
+      <Text style={[s.menuLabel, s.flex]}>{label}</Text>
+      {!!value && <Text style={s.small}>{value}</Text>}
+      <ChevronRight size={18} color={c.muted} />
     </Pressable>
   );
 }
@@ -368,13 +395,21 @@ export function AppContent({
     if (label)
       send(label === '부모님' ? '부모님' : `${label} 선물을 찾고 있어요`);
   };
-  // Category entry: end the current conversation, then send the first message on the fresh session
+  // Calendar entry: end the current conversation, then send the first message on the fresh session
   // (passed explicitly because setState from resetChat hasn't been applied yet).
-  const chatNew = (label: string) => {
+  const chatNew = (text: string) => {
     const fresh = resetChat();
     setInput(''); setAttachments([]); setComparisonId(null);
     navigate('chat');
-    send(label === '부모님' ? '부모님' : `${label} 선물을 찾고 있어요`, 'typed', fresh);
+    send(text, 'typed', fresh);
+  };
+  // Home categories open the matching gift list (what people expect from a category), not a new chat.
+  const browseCategory = (label: string) => {
+    const who = homeRecipient[label];
+    navigate('ranking'); // clears search and filters; set the category after it
+    setSort('인기순');
+    setRecipient(who ?? '전체');
+    setOccasion(who ? '전체' : label);
   };
   const submitComposer = () => {
     if (chatPending || (!input.trim() && attachments.length === 0)) return;
@@ -447,6 +482,19 @@ export function AppContent({
       ))}
     </ScrollView>
   );
+  // Where the sort menu opens: just below the button, right edges aligned.
+  const [sortAnchor, setSortAnchor] = useState<{ top: number; right: number } | null>(null);
+  const sortButtonRef = useRef<View>(null);
+  const openSortMenu = () => {
+    if (sortAnchor) { setSortAnchor(null); return; }
+    sortButtonRef.current?.measureInWindow((x, y, width, height) => {
+      setSortAnchor({ top: y + height + 4, right: Math.max(8, Dimensions.get('window').width - (x + width)) });
+    });
+  };
+  const [myPanel, setMyPanel] = useState<MyPanel | null>(null);
+  useEffect(() => { if (screen !== 'mypage') setMyPanel(null); }, [screen]);
+  const textSize = useTextSize();
+  const rankingTitle = [recipient, occasion].filter(v => v !== '전체').join(' · ') + (recipient === '전체' && occasion === '전체' ? '인기 선물' : ' 선물');
   // Show 20 at a time; a new filter starts from the top again.
   const [rankingShown, setRankingShown] = useState(20);
   useEffect(() => setRankingShown(20), [recipient, occasion, search, filter, priceLimit, sort]);
@@ -757,8 +805,8 @@ export function AppContent({
                       <Pressable
                         key={label}
                         accessibilityRole="button"
-                        accessibilityLabel={`${label} 선물 상담`}
-                        onPress={() => chatNew(label)}
+                        accessibilityLabel={`${label} 선물 목록 보기`}
+                        onPress={() => browseCategory(label)}
                         style={s.category}
                       >
                         <View style={s.categoryIcon}>
@@ -782,7 +830,7 @@ export function AppContent({
                     title="최근 본 선물"
                     onMore={() => {
                       navigate('mypage');
-                      setAllRecent(true);
+                      setMyPanel('recent');
                     }}
                   />
                   {recent.length ? (
@@ -859,25 +907,21 @@ export function AppContent({
                   </View>
                   <View style={s.sectionHeader}>
                     <View style={s.flex}>
-                      <Text style={s.sectionTitle}>{search.trim() ? '검색 결과' : recipient === '전체' ? '인기 선물' : `${recipient} 선물`}</Text>
-                      {!largeText && sort === '인기순' && <Text style={s.small}>후기가 많은 순</Text>}
+                      <Text style={s.sectionTitle}>{search.trim() ? '검색 결과' : rankingTitle}</Text>
+                      <Text style={s.small}>{sortHints[sort]}</Text>
                     </View>
+                    {/* A labelled menu shows every order at once; a tap no longer cycles blindly to the next one. */}
                     <Pressable
+                      ref={sortButtonRef}
                       accessibilityRole="button"
-                      accessibilityLabel={`정렬: ${sort}. 눌러 변경`}
-                      onPress={() =>
-                        setSort(
-                          sort === '인기순'
-                            ? '낮은 가격순'
-                            : sort === '낮은 가격순'
-                              ? '높은 가격순'
-                              : '인기순',
-                        )
-                      }
+                      accessibilityLabel={`정렬 방식: ${sort}`}
+                      accessibilityHint="눌러서 정렬 방식을 골라요"
+                      accessibilityState={{ expanded: !!sortAnchor }}
+                      onPress={openSortMenu}
                       style={s.sort}
                     >
-                      <Text style={s.small}>{sort}</Text>
-                      <ChevronDown size={18} color={c.muted} />
+                      <Text style={s.small}>정렬 <Text style={s.bold}>{sort}</Text></Text>
+                      {sortAnchor ? <ChevronUp size={18} color={c.muted} /> : <ChevronDown size={18} color={c.muted} />}
                     </Pressable>
                   </View>
                   {cards(ranked.slice(0, rankingShown), true)}
@@ -1076,94 +1120,118 @@ export function AppContent({
                 onRetry={retryCalendarLoad}
                 onAdd={addEvent}
                 onRemove={removeEvent}
+                onRecommend={event => {
+                  // The event already names who and which day, so the chat starts with both filled in.
+                  // Add the day when the title alone does not say it ("민수" → "민수 생일").
+                  const title = event.title.trim();
+                  const day = event.kind === 'birthday' && !/생일|생신/.test(title) ? ' 생일'
+                    : event.kind === 'anniversary' && !/기념/.test(title) ? ' 기념일' : '';
+                  chatNew(`${title}${day} 선물 추천해 주세요`);
+                }}
               />
             ) : (
               <ScrollView style={s.flex} contentContainerStyle={s.bottom}>
-                <View style={s.pageHeading}>
-                  <Text accessibilityRole="header" style={s.pageTitle}>마이페이지</Text>
-                </View>
-                <View style={s.myIntro}>
-                  <View style={s.row}>
-                    <View style={s.featureIcon}><User size={22} color={c.primary} /></View>
-                    <View style={s.flex}>
-                      <Text style={s.sectionTitle}>{loggedIn ? (user?.email ?? '로그인한 사용자') : '로그인하지 않았어요'}</Text>
-                      <Text style={s.small}>
-                        {loggedIn ? '선물 기록과 대화는 계정에 저장돼요.' : '찜과 최근 본 선물은 이 기기에 저장돼요.'}
-                      </Text>
+                {myPanel ? (
+                  <>
+                    {/* One item per page with a visible way back, so people always know where they are. */}
+                    <View style={s.myBackBar}>
+                      <Pressable accessibilityRole="button" accessibilityLabel="마이페이지로 돌아가기" onPress={() => setMyPanel(null)} style={s.iconButton}>
+                        <ArrowLeft size={22} color={c.text} />
+                      </Pressable>
+                      <Text accessibilityRole="header" style={s.title}>{myPanelTitles[myPanel]}</Text>
                     </View>
-                  </View>
-                  <LargeTextSwitch />
-                  <Pressable accessibilityRole="button" style={s.button} onPress={() => router.push(loggedIn ? '/account' : '/login')}>
-                    {!loggedIn && <LogIn size={16} color={c.white} />}
-                    <Text style={s.buttonText}>{loggedIn ? '계정과 선물 기록' : '로그인하기'}</Text>
-                  </Pressable>
-                  {!loggedIn && (
-                    <Pressable accessibilityRole="button" onPress={() => router.push('/account')} style={s.recordLink}>
-                      <Clock3 size={16} color={c.muted} />
-                      <Text style={[s.small, s.flex]}>이 기기의 선물 준비 기록</Text>
-                      <ChevronRight size={16} color={c.muted} />
+                    <View style={s.accountSection}>
+                      {myPanel === 'saved' || myPanel === 'recent' ? (
+                        (myPanel === 'saved' ? saved : recent).length ? cards(myPanel === 'saved' ? saved : recent) : (
+                          <View style={s.myEmpty}>
+                            <Text style={s.empty}>{myPanel === 'saved' ? '찜한 선물이 없어요. 마음에 드는 선물의 하트를 눌러보세요.' : '아직 살펴본 선물이 없어요.'}</Text>
+                            <Button soft label="인기 선물 보기" onPress={() => navigate('ranking')} />
+                          </View>
+                        )
+                      ) : myPanel === 'memory' ? (
+                        <PersonalizationPanel store={memory} saved={saved} disabled={chatPending} />
+                      ) : myPanel === 'chats' || myPanel === 'feedback' ? (
+                        <PastChats
+                          show={myPanel}
+                          chats={pastChats}
+                          feedbackEnabled={feedbackEnabled}
+                          feedbackToggleDisabled={feedbackToggleDisabled}
+                          onFeedbackChange={changeFeedbackEnabled}
+                          busy={chatPending}
+                          open={async chat => {
+                            await resumePastChat(chat);
+                            setComparisonId(null);
+                            setAttachments([]);
+                            navigate('chat');
+                          }}
+                          remove={loggedIn ? deletePastChat : undefined}
+                        />
+                      ) : (
+                        <Text style={s.help}>
+                          실제 결제·배송은 아직 할 수 없어요. {loggedIn ? '대화(최근 30개)와 선물 기록은 계정에 저장돼서 다른 기기에서도 볼 수 있어요.' : '로그인하지 않으면 지난 대화(최대 30개), 찜, 최근 본 선물이 이 기기에만 남아요.'}
+                        </Text>
+                      )}
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View style={s.pageHeading}>
+                      <Text accessibilityRole="header" style={s.pageTitle}>마이페이지</Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={loggedIn ? '내 프로필, 계정 관리' : '로그인하기'}
+                      onPress={() => router.push(loggedIn ? '/account' : '/login')}
+                      style={({ pressed }) => [s.myProfile, pressed && s.menuRowPressed]}
+                    >
+                      <CircleUser size={36} color={c.text} />
+                      <View style={s.flex}>
+                        <Text style={s.sectionTitle}>{loggedIn ? (user?.email ?? '내 프로필') : '로그인하지 않았어요'}</Text>
+                        <Text style={s.small}>{loggedIn ? '계정 관리' : '로그인하면 다른 기기에서도 볼 수 있어요'}</Text>
+                      </View>
+                      <ChevronRight size={20} color={c.muted} />
                     </Pressable>
-                  )}
-                </View>
-                <View style={s.accountSection}>
-                  <SectionHeader
-                    title={`찜한 선물 ${saved.length}개`}
-                    onMore={saved.length > 5 ? () => setAllSaved((v) => !v) : undefined}
-                    moreLabel={allSaved ? '접기' : '더보기'}
-                  />
-                  {saved.length ? (
-                    allSaved ? (
-                      cards(saved)
-                    ) : (
-                      tiles(saved.slice(0, 5))
-                    )
-                  ) : (
-                    <Text style={s.empty}>
-                      마음에 드는 선물의 하트를 눌러보세요.
-                    </Text>
-                  )}
-                </View>
-                <View style={s.accountSection}>
-                  <PersonalizationPanel store={memory} saved={saved} disabled={chatPending} />
-                </View>
-                <View style={s.accountSection}>
-                  <SectionHeader
-                    title={`최근 본 선물 ${recent.length}개`}
-                    onMore={recent.length > 5 ? () => setAllRecent((v) => !v) : undefined}
-                    moreLabel={allRecent ? '접기' : '더보기'}
-                  />
-                  {recent.length ? (
-                    allRecent ? (
-                      cards(recent)
-                    ) : (
-                      tiles(recent.slice(0, 5))
-                    )
-                  ) : (
-                    <Text style={s.empty}>아직 살펴본 선물이 없어요.</Text>
-                  )}
-                </View>
-                <View style={s.accountSection}>
-                  <PastChats
-                    chats={pastChats}
-                    feedbackEnabled={feedbackEnabled}
-                    feedbackToggleDisabled={feedbackToggleDisabled}
-                    onFeedbackChange={changeFeedbackEnabled}
-                    busy={chatPending}
-                    open={async chat => {
-                      await resumePastChat(chat);
-                      setComparisonId(null);
-                      setAttachments([]);
-                      navigate('chat');
-                    }}
-                    remove={loggedIn ? deletePastChat : undefined}
-                  />
-                </View>
-                <View style={s.accountSection}>
-                  <SectionHeader title="도움말" />
-                  <Text style={s.help}>
-                    실제 결제·배송 기능은 준비 중입니다. {loggedIn ? '로그인은 연결되어 있으며, 대화(최근 30개)와 선물 기록은 계정에서 복원돼요.' : '게스트 대화는 새 대화를 시작하면 이 기기의 지난 대화에 남고(최대 30개), 찜과 최근 본 선물은 기기에 남아요.'}
-                  </Text>
-                </View>
+                    <View style={s.myShortcuts}>
+                      {([
+                        { label: '찜한 선물', count: saved.length, Icon: Heart, onPress: () => setMyPanel('saved') },
+                        { label: '최근 본', count: recent.length, Icon: Clock3, onPress: () => setMyPanel('recent') },
+                        { label: '선물 기록', count: null, Icon: GiftIcon, onPress: () => router.push('/account') },
+                      ] as const).map(({ label, count, Icon, onPress }) => (
+                        <Pressable
+                          key={label}
+                          accessibilityRole="button"
+                          accessibilityLabel={count === null ? label : `${label} ${count}개`}
+                          onPress={onPress}
+                          style={({ pressed }) => [s.myShortcut, pressed && s.menuRowPressed]}
+                        >
+                          <Icon size={22} color={c.primary} />
+                          <Text style={s.menuLabel}>{label}</Text>
+                          {count !== null && <Text style={s.small}>{count}개</Text>}
+                        </Pressable>
+                      ))}
+                    </View>
+                    <Text accessibilityRole="header" style={s.myGroup}>AI 추천 관리</Text>
+                    <MenuRow Icon={MessageCircle} label="지난 대화" value={`${pastChats.length}개`} onPress={() => setMyPanel('chats')} />
+                    <MenuRow Icon={Brain} label="AI가 기억한 정보" value={`받는 분 ${memory.data.persons.length}명`} onPress={() => setMyPanel('memory')} />
+                    <MenuRow Icon={ToggleLeft} label="내가 남긴 평가 반영" value={feedbackEnabled ? '켜짐' : '꺼짐'} onPress={() => setMyPanel('feedback')} />
+                    <Text accessibilityRole="header" style={s.myGroup}>설정 및 지원</Text>
+                    {/* A switch changes the setting in place: no extra page for a single on/off. */}
+                    <View style={s.menuRow}>
+                      <ALargeSmall size={20} color={c.muted} />
+                      <Text style={[s.menuLabel, s.flex]}>큰 글씨</Text>
+                      <Switch
+                        accessibilityLabel="큰 글씨"
+                        value={textSize.large}
+                        disabled={!textSize.ready}
+                        onValueChange={textSize.setLarge}
+                        trackColor={{ false: c.border, true: c.primary }}
+                        {...({ activeThumbColor: c.white } as object)}
+                      />
+                    </View>
+                    <MenuRow Icon={Settings} label="계정 설정" value={loggedIn ? '로그아웃' : '로그인'} onPress={() => router.push(loggedIn ? '/account' : '/login')} />
+                    <MenuRow Icon={CircleHelp} label="도움말" onPress={() => setMyPanel('help')} />
+                  </>
+                )}
               </ScrollView>
             )}
             <Animated.View
@@ -1203,6 +1271,27 @@ export function AppContent({
           </>
         )}
       </KeyboardAvoidingView>
+      {/* Small floating menu right under the 정렬 button; the list stays where it is behind it. */}
+      <Modal visible={!!sortAnchor && activeScreen === 'ranking'} transparent animationType="fade" onRequestClose={() => setSortAnchor(null)}>
+        <Pressable accessibilityLabel="정렬 메뉴 닫기" onPress={() => setSortAnchor(null)} style={s.sortBackdrop}>
+          {sortAnchor && (
+            <View accessibilityRole="menu" style={[s.sortMenu, { top: sortAnchor.top, right: sortAnchor.right }]}>
+              {sortOptions.map(option => (
+                <Pressable
+                  key={option}
+                  accessibilityRole="menuitem"
+                  accessibilityState={{ selected: sort === option }}
+                  onPress={() => { setSort(option); setSortAnchor(null); }}
+                  style={({ pressed }) => [s.sortOption, pressed && s.sortOptionPressed]}
+                >
+                  <View style={s.sortCheck}>{sort === option && <Check size={18} color={c.primary} />}</View>
+                  <Text style={[s.sortOptionText, sort === option && s.bold]}>{option}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Pressable>
+      </Modal>
       <Modal
         visible={showFilter && activeScreen === 'ranking'}
         transparent
@@ -1216,7 +1305,7 @@ export function AppContent({
               {([
                 { title: '받는 분', key: 'recipient', options: rankingRecipientOptions },
                 { title: '선물 상황', key: 'occasion', options: rankingOccasionOptions },
-                { title: '정렬', key: 'sort', options: ['인기순', '낮은 가격순', '높은 가격순'] },
+                { title: '정렬', key: 'sort', options: sortOptions },
                 { title: '상품군', key: 'filter', options: filterCategories },
               ] as const).map(({ title, key, options }) => (
                 <View key={key} style={s.filterGroup}>
@@ -1776,7 +1865,6 @@ const s = StyleSheet.create({
   pageHeading: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 14, gap: 2 },
   pageTitle: { fontFamily: f.bold, fontSize: 27, lineHeight: 37, color: c.text },
   actionText: { color: c.primary, fontFamily: f.bold, fontSize: 13 },
-  featureIcon: { width: 44, height: 44, backgroundColor: c.tint, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   iconButton: {
     width: 44,
     height: 44,
@@ -1960,6 +2048,16 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sort: { minHeight: 44, flexDirection: 'row', gap: 4, alignItems: 'center' },
+  sortBackdrop: { flex: 1 },
+  sortMenu: {
+    position: 'absolute', minWidth: 168, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: c.border,
+    backgroundColor: 'rgba(255,255,255,0.92)', overflow: 'hidden',
+    ...(Platform.OS === 'web' ? { boxShadow: '0 8px 24px rgba(25,31,40,0.16)', backdropFilter: 'blur(12px)' } : { elevation: 8 }),
+  },
+  sortOption: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 10, paddingRight: 18 },
+  sortOptionPressed: { backgroundColor: c.tint },
+  sortCheck: { width: 20, alignItems: 'center' },
+  sortOptionText: { fontFamily: f.regular, fontSize: 15, color: c.text },
   rankingToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 10 },
   searchField: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 48, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: c.white },
   searchText: { minWidth: 0, minHeight: 44, color: c.text, fontFamily: f.regular, fontSize: 14 },
@@ -2148,8 +2246,15 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  myIntro: { marginHorizontal: 16, padding: 14, gap: 12, backgroundColor: c.white, borderRadius: 20 },
-  recordLink: { flexDirection: 'row', minHeight: 44, gap: 8, alignItems: 'center', paddingHorizontal: 10, borderRadius: 11, backgroundColor: c.background },
+  myBackBar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingTop: 12, paddingBottom: 4 },
+  myEmpty: { paddingHorizontal: 16, gap: 12 },
+  myProfile: { marginHorizontal: 16, minHeight: 72, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.white, borderRadius: 16 },
+  myShortcuts: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', gap: 8 },
+  myShortcut: { flex: 1, minHeight: 88, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: c.white, borderRadius: 16 },
+  myGroup: { marginHorizontal: 20, marginTop: 22, marginBottom: 8, fontFamily: f.medium, fontSize: 14, color: c.muted },
+  menuRow: { marginHorizontal: 16, marginBottom: 8, minHeight: 56, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.white, borderRadius: 14, borderWidth: 1, borderColor: c.border },
+  menuRowPressed: { backgroundColor: c.tint },
+  menuLabel: { fontFamily: f.medium, fontSize: 16, color: c.text },
   help: {
     paddingHorizontal: 20,
     fontFamily: f.regular,

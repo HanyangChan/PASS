@@ -7,7 +7,7 @@ import type { PastChat } from './chatHistory';
 const date = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 
 // Mypage keeps the PR23 feedback switch and archived conversations.
-export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFeedbackChange, open, remove, busy = false }: {
+export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFeedbackChange, open, remove, busy = false, show = 'all' }: {
   chats: PastChat[];
   feedbackEnabled: boolean;
   feedbackToggleDisabled: boolean;
@@ -15,6 +15,8 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
   open: (chat: PastChat) => Promise<void>;
   busy?: boolean;
   remove?: (id: string) => Promise<void>;
+  // Mypage opens the feedback switch and the chat list as separate items.
+  show?: 'all' | 'feedback' | 'chats';
 }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState('');
@@ -38,7 +40,7 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
   };
   return (
     <View style={st.wrap}>
-      <View style={st.feedbackPanel}>
+      {show !== 'chats' && <View style={st.feedbackPanel}>
         <View style={st.feedbackHeader}>
           <Text style={[st.title, st.feedbackTitle]}>내가 남긴 평가 반영</Text>
           <Switch
@@ -46,12 +48,15 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
             value={feedbackEnabled}
             disabled={feedbackToggleDisabled}
             onValueChange={onFeedbackChange}
+            trackColor={{ false: c.border, true: c.primary }}
+            {...({ activeThumbColor: c.white } as object)} /* react-native-web ignores thumbColor when on */
           />
         </View>
         <Text style={st.muted}>{feedbackEnabled
           ? '추천 카드의 👍/👎는 같은 대화의 다음 추천에만 반영돼요.'
           : '남긴 평가를 추천에 반영하지 않아요.'}</Text>
-      </View>
+      </View>}
+      {show !== 'feedback' && <>
       <Text style={[st.title, st.historyTitle]}>지난 대화 {chats.length}개</Text>
       {!!openError && <Text accessibilityRole="alert" style={st.muted}>{openError}</Text>}
       {chats.length === 0 && <Text style={st.muted}>새 대화를 시작하면 지금 대화가 여기에 남아요.</Text>}
@@ -81,6 +86,7 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
           </View>
         );
       })}
+      </>}
     </View>
   );
 }
