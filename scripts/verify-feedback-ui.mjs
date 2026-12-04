@@ -138,6 +138,7 @@ try {
       }
       if (account) {
         await page.goto(`${base}/mypage`);
+        await page.getByRole('button', { name: '지난 대화', exact: true }).click();
         await page.getByText('이전 친구 선물', { exact: true }).click({ timeout: 30000 });
         await page.getByText('친구 선물 기록', { exact: true }).waitFor();
       }

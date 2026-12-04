@@ -24,6 +24,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   type TextInput as NativeTextInput,
   View,
 } from 'react-native';
@@ -50,7 +51,9 @@ import {
   ThumbsUp,
   Calendar as CalendarIcon,
   Clock3,
-  LogIn,
+  Brain,
+  CircleHelp,
+  MessageCircle,
   Cake,
   Gem,
   GraduationCap,
@@ -104,6 +107,29 @@ const chatEndpoint = (() => {
   catch (error) { chatConfigurationError = (error as Error).message; return null; }
 })();
 type Screen = 'home' | 'chat' | 'ranking' | 'calendar' | 'mypage';
+type MyPageSection = 'saved' | 'recent' | 'memory' | 'history' | 'help';
+
+function MyPageMenu({ title, icon: Icon, expanded, onPress }: {
+  title: string;
+  icon: typeof User;
+  expanded?: boolean;
+  onPress: () => void;
+}) {
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      onPress={onPress}
+      style={s.myMenu}
+    >
+      <Icon size={20} color={c.muted} />
+      <Text style={s.myMenuLabel}>{title}</Text>
+      <Chevron size={18} color={c.muted} />
+    </Pressable>
+  );
+}
 const conditionComparisonEnabled = false;
 const navItemHeight = 68;
 const defaultRankingFilters = {
@@ -243,6 +269,9 @@ export function AppContent({
   const router = useRouter();
   const { user } = useAuth();
   const loggedIn = user !== null;
+  const [myPageSection, setMyPageSection] = useState<MyPageSection | null>(null);
+  const toggleMyPageSection = (section: MyPageSection) =>
+    setMyPageSection(current => current === section ? null : section);
   const [attachments, setAttachments] = useState<string[]>([]);
   const [draftFilters, setDraftFilters] = useState(defaultRankingFilters);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -1072,87 +1101,98 @@ export function AppContent({
                 <View style={s.pageHeading}>
                   <Text accessibilityRole="header" style={s.pageTitle}>마이페이지</Text>
                 </View>
-                <View style={s.myIntro}>
-                  <View style={s.row}>
-                    <View style={s.featureIcon}><User size={22} color={c.primary} /></View>
-                    <View style={s.flex}>
-                      <Text style={s.sectionTitle}>{loggedIn ? (user?.email ?? '로그인한 사용자') : '게스트'}</Text>
-                      <Text style={s.small}>
-                        {loggedIn ? '선물 기록과 대화는 계정에 저장돼요.' : '찜과 최근 본 선물은 이 기기에 저장돼요.'}
-                      </Text>
-                    </View>
-                  </View>
-                  <LargeTextSwitch />
-                  <Pressable accessibilityRole="button" style={s.button} onPress={() => router.push(loggedIn ? '/account' : '/login')}>
-                    {!loggedIn && <LogIn size={16} color={c.white} />}
-                    <Text style={s.buttonText}>{loggedIn ? '계정과 선물 기록' : '로그인하기'}</Text>
-                  </Pressable>
-                  {!loggedIn && (
-                    <Pressable accessibilityRole="button" onPress={() => router.push('/account')} style={s.recordLink}>
-                      <Clock3 size={16} color={c.muted} />
-                      <Text style={[s.small, s.flex]}>이 기기의 선물 준비 기록</Text>
-                      <ChevronRight size={16} color={c.muted} />
+                <View style={s.accountSection}>
+                  <Text accessibilityRole="header" style={s.myGroupTitle}>내 쇼핑 활동</Text>
+                  <View style={s.myShortcuts}>
+                    {([
+                      { key: 'saved', label: '찜한 선물', count: saved.length, Icon: Heart },
+                      { key: 'recent', label: '최근 본 선물', count: recent.length, Icon: Clock3 },
+                    ] as const).map(({ key, label, count, Icon }) => (
+                      <Pressable
+                        key={key}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${label} ${count}개`}
+                        accessibilityState={{ expanded: myPageSection === key }}
+                        onPress={() => toggleMyPageSection(key)}
+                        style={[s.myShortcut, myPageSection === key && s.myShortcutActive]}
+                      >
+                        <Icon size={22} color={c.primary} />
+                        <Text style={s.myShortcutLabel}>{label}</Text>
+                        <Text style={s.small}>{count}개</Text>
+                      </Pressable>
+                    ))}
+                    <Pressable accessibilityRole="button" style={s.myShortcut} onPress={() => router.push('/account')}>
+                      <GiftIcon size={22} color={c.primary} />
+                      <Text style={s.myShortcutLabel}>선물 기록</Text>
                     </Pressable>
+                  </View>
+                  {myPageSection === 'saved' && <>
+                    <SectionHeader
+                      title={`찜한 선물 ${saved.length}개`}
+                      onMore={saved.length > 5 ? () => setAllSaved(v => !v) : undefined}
+                      moreLabel={allSaved ? '접기' : '더보기'}
+                    />
+                    {saved.length ? (allSaved ? cards(saved) : tiles(saved.slice(0, 5))) : (
+                      <Text style={s.empty}>마음에 드는 선물의 하트를 눌러보세요.</Text>
+                    )}
+                  </>}
+                  {myPageSection === 'recent' && <>
+                    <SectionHeader
+                      title={`최근 본 선물 ${recent.length}개`}
+                      onMore={recent.length > 5 ? () => setAllRecent(v => !v) : undefined}
+                      moreLabel={allRecent ? '접기' : '더보기'}
+                    />
+                    {recent.length ? (allRecent ? cards(recent) : tiles(recent.slice(0, 5))) : (
+                      <Text style={s.empty}>아직 살펴본 선물이 없어요.</Text>
+                    )}
+                  </>}
+                </View>
+                <View style={s.accountSection}>
+                  <Text accessibilityRole="header" style={s.myGroupTitle}>AI 추천 관리</Text>
+                  <MyPageMenu title="AI가 기억한 정보" icon={Brain} expanded={myPageSection === 'memory'} onPress={() => toggleMyPageSection('memory')} />
+                  {myPageSection === 'memory' && <PersonalizationPanel store={memory} saved={saved} disabled={chatPending} />}
+                  <View style={s.myFeedback}>
+                    <View style={s.myFeedbackRow}>
+                      <Text style={s.myMenuLabel}>지난 피드백 반영</Text>
+                      <Switch
+                        accessibilityLabel="지난 피드백 반영"
+                        value={feedbackEnabled}
+                        disabled={feedbackToggleDisabled}
+                        onValueChange={changeFeedbackEnabled}
+                        trackColor={{ false: c.border, true: c.primary }}
+                      />
+                    </View>
+                    <Text style={s.small}>{feedbackEnabled
+                      ? '같은 대화에서 조건이 같으면 좋아요·싫어요가 다음 추천 순위에 반영돼요.'
+                      : '저장된 피드백을 추천 순위에 반영하지 않아요.'}</Text>
+                  </View>
+                  <MyPageMenu title="지난 대화" icon={MessageCircle} expanded={myPageSection === 'history'} onPress={() => toggleMyPageSection('history')} />
+                  {myPageSection === 'history' && (
+                    <PastChats
+                      chats={pastChats}
+                      busy={chatPending}
+                      open={async chat => {
+                        await resumePastChat(chat);
+                        setComparisonId(null);
+                        setAttachments([]);
+                        navigate('chat');
+                      }}
+                      remove={loggedIn ? deletePastChat : undefined}
+                    />
                   )}
                 </View>
                 <View style={s.accountSection}>
-                  <SectionHeader
-                    title={`찜한 선물 ${saved.length}개`}
-                    onMore={saved.length > 5 ? () => setAllSaved((v) => !v) : undefined}
-                    moreLabel={allSaved ? '접기' : '더보기'}
-                  />
-                  {saved.length ? (
-                    allSaved ? (
-                      cards(saved)
-                    ) : (
-                      tiles(saved.slice(0, 5))
-                    )
-                  ) : (
-                    <Text style={s.empty}>
-                      마음에 드는 선물의 하트를 눌러보세요.
+                  <Text accessibilityRole="header" style={s.myGroupTitle}>서비스 설정</Text>
+                  <MyPageMenu title={loggedIn ? '계정 설정' : '로그인하기'} icon={User} onPress={() => router.push(loggedIn ? '/account' : '/login')} />
+                  <View style={s.myTextSize}><LargeTextSwitch /></View>
+                </View>
+                <View style={s.accountSection}>
+                  <MyPageMenu title="도움말" icon={CircleHelp} expanded={myPageSection === 'help'} onPress={() => toggleMyPageSection('help')} />
+                  {myPageSection === 'help' && (
+                    <Text style={s.help}>
+                      PASS에서 선물을 추천받고 준비 과정을 체험할 수 있어요. 실제 결제와 배송은 지원하지 않아요. {loggedIn ? '지난 대화는 계정에서 최대 30개까지 복원할 수 있어요.' : '새 대화를 시작하면 지난 대화가 이 기기에 최대 30개까지 남아요. 찜과 최근 본 선물도 기기에 저장돼요.'}
                     </Text>
                   )}
-                </View>
-                <View style={s.accountSection}>
-                  <PersonalizationPanel store={memory} saved={saved} disabled={chatPending} />
-                </View>
-                <View style={s.accountSection}>
-                  <SectionHeader
-                    title={`최근 본 선물 ${recent.length}개`}
-                    onMore={recent.length > 5 ? () => setAllRecent((v) => !v) : undefined}
-                    moreLabel={allRecent ? '접기' : '더보기'}
-                  />
-                  {recent.length ? (
-                    allRecent ? (
-                      cards(recent)
-                    ) : (
-                      tiles(recent.slice(0, 5))
-                    )
-                  ) : (
-                    <Text style={s.empty}>아직 살펴본 선물이 없어요.</Text>
-                  )}
-                </View>
-                <View style={s.accountSection}>
-                  <PastChats
-                    chats={pastChats}
-                    feedbackEnabled={feedbackEnabled}
-                    feedbackToggleDisabled={feedbackToggleDisabled}
-                    onFeedbackChange={changeFeedbackEnabled}
-                    busy={chatPending}
-                    open={async chat => {
-                      await resumePastChat(chat);
-                      setComparisonId(null);
-                      setAttachments([]);
-                      navigate('chat');
-                    }}
-                    remove={loggedIn ? deletePastChat : undefined}
-                  />
-                </View>
-                <View style={s.accountSection}>
-                  <SectionHeader title="도움말" />
-                  <Text style={s.help}>
-                    실제 결제·배송 기능은 준비 중입니다. {loggedIn ? '로그인은 연결되어 있으며, 대화(최근 30개)와 선물 기록은 계정에서 복원돼요.' : '게스트 대화는 새 대화를 시작하면 이 기기의 지난 대화에 남고(최대 30개), 찜과 최근 본 선물은 기기에 남아요.'}
-                  </Text>
                 </View>
               </ScrollView>
             )}
@@ -1766,7 +1806,6 @@ const s = StyleSheet.create({
   pageHeading: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 14, gap: 2 },
   pageTitle: { fontFamily: f.bold, fontSize: 27, lineHeight: 37, color: c.text },
   actionText: { color: c.primary, fontFamily: f.bold, fontSize: 13 },
-  featureIcon: { width: 44, height: 44, backgroundColor: c.tint, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   iconButton: {
     width: 44,
     height: 44,
@@ -1918,8 +1957,9 @@ const s = StyleSheet.create({
     backgroundColor: c.white,
     borderRadius: 20,
     marginHorizontal: 16,
-    marginTop: 14,
-    paddingVertical: 14,
+    marginBottom: 10,
+    paddingVertical: 10,
+    gap: 4,
   },
   segment: {
     marginHorizontal: 16,
@@ -2128,8 +2168,16 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  myIntro: { marginHorizontal: 16, padding: 14, gap: 12, backgroundColor: c.white, borderRadius: 20 },
-  recordLink: { flexDirection: 'row', minHeight: 44, gap: 8, alignItems: 'center', paddingHorizontal: 10, borderRadius: 11, backgroundColor: c.background },
+  myGroupTitle: { marginHorizontal: 16, marginTop: 4, marginBottom: 4, fontFamily: f.bold, fontSize: 16, color: c.text },
+  myShortcuts: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 4 },
+  myShortcut: { flex: 1, minHeight: 80, gap: 4, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 4, borderRadius: 12, backgroundColor: c.background },
+  myShortcutActive: { backgroundColor: c.tint },
+  myShortcutLabel: { textAlign: 'center', fontFamily: f.medium, fontSize: 13, color: c.text },
+  myMenu: { flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingVertical: 6, paddingHorizontal: 16, gap: 10 },
+  myMenuLabel: { flex: 1, fontFamily: f.medium, fontSize: 14, color: c.text },
+  myFeedback: { marginHorizontal: 12, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: c.background },
+  myFeedbackRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
+  myTextSize: { paddingHorizontal: 16, paddingBottom: 4 },
   help: {
     paddingHorizontal: 20,
     fontFamily: f.regular,

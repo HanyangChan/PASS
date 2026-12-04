@@ -1,17 +1,13 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
 import { colors as c, fonts } from './theme';
 import type { PastChat } from './chatHistory';
 
 const date = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 
-// Mypage keeps the PR23 feedback switch and archived conversations.
-export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFeedbackChange, open, remove, busy = false }: {
+export function PastChats({ chats, open, remove, busy = false }: {
   chats: PastChat[];
-  feedbackEnabled: boolean;
-  feedbackToggleDisabled: boolean;
-  onFeedbackChange: (enabled: boolean) => void;
   open: (chat: PastChat) => Promise<void>;
   busy?: boolean;
   remove?: (id: string) => Promise<void>;
@@ -38,22 +34,7 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
   };
   return (
     <View style={st.wrap}>
-      <View style={st.feedbackPanel}>
-        <View style={st.feedbackHeader}>
-          <Text style={[st.title, st.feedbackTitle]}>지난 피드백 반영</Text>
-          <Switch
-            accessibilityLabel="지난 피드백 반영"
-            value={feedbackEnabled}
-            disabled={feedbackToggleDisabled}
-            onValueChange={onFeedbackChange}
-          />
-        </View>
-        <Text style={st.muted}>{feedbackEnabled
-          ? '상품 평가는 같은 대화·같은 조건에서 다음 추천에 반영돼요. 다른 상황이나 대화에는 섞이지 않아요.'
-          : '저장된 피드백을 추천 순위에 반영하지 않아요.'}</Text>
-        {feedbackEnabled && <Text style={st.muted}>추천 카드의 👍/👎로 상품을 평가해요. 같은 선택을 다시 누르면 취소돼요.</Text>}
-      </View>
-      <Text style={[st.title, st.historyTitle]}>지난 대화 {chats.length}개</Text>
+      <Text style={st.title}>저장된 대화 {chats.length}개</Text>
       {!!openError && <Text accessibilityRole="alert" style={st.muted}>{openError}</Text>}
       {chats.length === 0 && <Text style={st.muted}>새 대화를 시작하면 지금 대화가 여기에 남아요.</Text>}
       {chats.map(chat => {
@@ -87,11 +68,7 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
 }
 const st = StyleSheet.create({
   wrap: { paddingHorizontal: 20, gap: 12 },
-  feedbackPanel: { backgroundColor: c.background, borderRadius: 16, padding: 16, gap: 8 },
-  feedbackHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  feedbackTitle: { marginTop: 0, flexShrink: 1 },
   title: { fontFamily: fonts.bold, fontSize: 17, lineHeight: 24, color: c.text },
-  historyTitle: { marginTop: 12, marginBottom: 2 },
   box: { backgroundColor: c.background, borderRadius: 14, padding: 16, gap: 6 },
   line: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: c.text },
   muted: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 20, color: c.muted },

@@ -76,6 +76,19 @@ export function flipFact(data: Personalization, id: string, now: string, uuid: U
   // mergeFacts retires the old fact (same value, opposite polarity) and records the new one.
   return { ...data, facts: mergeFacts(data.facts, [{ id: uuid(), person_id: fact.person_id, kind: fact.kind, value: fact.value, polarity: -fact.polarity, source_type: 'stated_by_giver' }], now) as MemoryFact[] };
 }
+export function correctAllergy(data: Personalization, id: string, value: string, now: string, uuid: Uuid): Personalization {
+  const fact = data.facts.find(f => f.id === id && f.kind === 'allergy' && active(f));
+  if (!fact || fact.value === value) return data;
+  const existing = activeFacts(data, fact.person_id).find(f => f.kind === 'allergy' && f.value === value);
+  const replacementId = existing?.id ?? uuid();
+  const facts = data.facts.map(f => f.id === id ? { ...f, valid_to: now, superseded_by: replacementId } : f);
+  return {
+    ...data,
+    facts: existing ? facts : mergeFacts(facts, [{
+      id: replacementId, person_id: fact.person_id, kind: 'allergy', value, polarity: 1, source_type: 'stated_by_giver',
+    }], now) as MemoryFact[],
+  };
+}
 // Deleting is the user's right: rows are removed, not retired.
 export function deleteFact(data: Personalization, id: string): Personalization {
   return { ...data, facts: data.facts.filter(f => f.id !== id).map(f => f.superseded_by === id ? { ...f, superseded_by: null } : f) };

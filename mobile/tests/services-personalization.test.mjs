@@ -6,7 +6,7 @@ import { engineState } from '../../lib/single-gift.mjs';
 import { confidence } from '../../lib/memory.mjs';
 import {
   createPersonalizationRepository, createCloudPersonalization, emptyPersonalization, rememberTurn, personalizeSession, protectRememberedAllergies,
-  decodePersonalization, switchRecipient, assertSameRecipient, recordGift, setGiftOutcome, flipFact, deleteFact, deletePerson, activeFacts, personNamed,
+  decodePersonalization, switchRecipient, assertSameRecipient, recordGift, setGiftOutcome, correctAllergy, flipFact, deleteFact, deletePerson, activeFacts, personNamed,
   migrateV1, recipientsInText, relationOf, memoryContext,
 } from '../src/services/personalization.ts';
 
@@ -58,6 +58,20 @@ test('remembered allergies survive a patch and incomplete products still block r
   assert.deepEqual(protectedSession.state.excluded_ingredients, ['땅콩']);
   assert.equal(recommend([], engineState(protectedSession.state)).status, 'no_match');
   assert.deepEqual(patched.state.excluded_ingredients, []);
+});
+test('correcting a remembered allergy replaces the exclusion for that recipient', () => {
+  const data = memory();
+  const allergy = data.facts.find(f => f.kind === 'allergy');
+  const now = '2026-11-01T00:00:00Z';
+  const corrected = correctAllergy(data, allergy.id, '우유', now, uuid);
+  assert.deepEqual(personalizeSession(session(), corrected, '엄마 선물').session.state.excluded_ingredients, ['우유']);
+  assert.deepEqual(personalizeSession(session(), corrected, '친구 선물').session.state.excluded_ingredients, []);
+  assert.equal(corrected.facts.find(f => f.id === allergy.id).valid_to, now);
+  assert.deepEqual(decodePersonalization(JSON.stringify(corrected)), corrected);
+
+  const withBoth = said(data, '엄마', { excluded_ingredients: ['땅콩', '우유'] }, now);
+  const deduplicated = correctAllergy(withBoth, allergy.id, '우유', now, uuid);
+  assert.deepEqual(activeFacts(deduplicated, allergy.person_id).filter(f => f.kind === 'allergy').map(f => f.value), ['우유']);
 });
 test('later turns cannot clear a remembered allergy; tastes are confirmed, not duplicated', () => {
   const again = said(memory(), '어머니', { preferences: ['less_sweet'] }, '2026-11-01T00:00:00Z');
