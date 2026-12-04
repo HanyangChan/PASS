@@ -923,7 +923,7 @@ export function AppContent({
                       ref={sortButtonRef}
                       accessibilityRole="button"
                       accessibilityLabel={`정렬: ${sort}`}
-                      accessibilityState={{ expanded: sortOptionsOpen }}
+                      aria-expanded={sortOptionsOpen}
                       onPress={() => setSortOptionsOpen(open => !open)}
                       style={[s.sortTrigger, sortOptionsOpen && s.sortTriggerOpen]}
                     >
