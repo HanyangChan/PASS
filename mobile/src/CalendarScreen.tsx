@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Typography';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react-native';
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2, X } from 'lucide-react-native';
 import { Chip } from './components';
 import { calendarEventKinds, type CalendarEvent, type CalendarEventKind } from './domain';
 import { daysUntil, isValidMonthDay, nextOccurrence, sortByUpcoming } from './services/calendarDates';
@@ -24,9 +24,10 @@ type Props = {
   onRetry: () => void;
   onAdd: (title: string, date: string, kind: CalendarEventKind) => void;
   onRemove: (id: string) => void;
+  onRecommend: (event: CalendarEvent) => void;
 };
 
-export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRemove }: Props) {
+export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRemove, onRecommend }: Props) {
   const scrollRef = useRef<ScrollView>(null);
   const [selected, setSelected] = useState(() => new Date());
   const [showForm, setShowForm] = useState(false);
@@ -170,7 +171,8 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
           {ready && <Text style={s.caption}>일정 {selectedEvents.length}개</Text>}
         </View>
         {selectedEvents.length ? selectedEvents.map(event => (
-          <View key={event.id} style={s.event}>
+          <View key={event.id} style={s.eventCard}>
+          <View style={s.eventRow}>
             <View style={s.eventIcon}><Text style={s.emoji}>{eventKindMeta[event.kind].emoji}</Text></View>
             <View style={s.flex}>
               <Text style={s.eventName}>{event.title}</Text>
@@ -190,6 +192,18 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
                 <Trash2 size={17} color={c.muted} />
               </Pressable>
             )}
+          </View>
+          {/* The event already says who and which day, so recommendations can start from it directly. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${event.title} 선물 추천받기`}
+            accessibilityHint="새 대화에서 이 기념일에 맞는 선물을 골라요"
+            onPress={() => onRecommend(event)}
+            style={({ pressed }) => [s.recommend, pressed && s.recommendPressed]}
+          >
+            <Sparkles size={16} color={c.primary} />
+            <Text style={s.actionLabel}>이 기념일의 선물 추천받기</Text>
+          </Pressable>
           </View>
         )) : ready && (
           <View style={s.event}>
@@ -296,6 +310,10 @@ const s = StyleSheet.create({
   event: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 16, padding: 10 },
   eventIcon: { backgroundColor: c.tint, borderRadius: 12, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   emoji: { fontSize: 19 },
+  eventCard: { gap: 10, backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 16, padding: 10 },
+  eventRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  recommend: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: c.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  recommendPressed: { backgroundColor: c.tint },
   eventName: { color: c.text, fontFamily: f.bold, fontSize: 14, lineHeight: 22 },
   agenda: { backgroundColor: c.white, borderRadius: 16, borderColor: c.border, borderWidth: 1, overflow: 'hidden' },
   agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
