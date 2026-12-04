@@ -1,16 +1,17 @@
-// Grey canvas with white surfaces floating on it; one PASS red for action and selection.
-// Text contrast: text 15:1, muted ≥ 5:1 on white and canvas, primary 5.4:1 on white, 4.8:1 on tint.
+// Toss-style: white surfaces on a light grey canvas, one blue for action and selection. No red.
+// Contrast on white: text 15:1, muted 5.9:1, primary 5.4:1, warning 4.6:1; white on primary 5.4:1.
 export const colors = {
   background: '#F2F4F6',
   text: '#191F28',
-  muted: '#5E6876',
+  muted: '#4E5968',
   subtle: '#8B95A1',
   white: '#FFFFFF',
-  segment: '#EDEFF2',
+  segment: '#F2F4F6',
   border: '#E5E8EB',
-  primary: '#BF3B27',
-  pressed: '#A4301F',
-  tint: '#FDEFEC',
+  primary: '#1B64DA',
+  pressed: '#1957C2',
+  tint: '#E8F3FF',
+  danger: '#C2570C',
   image: '#F2F4F6',
 };
 export const fonts = {

@@ -10,9 +10,9 @@ import { confidence } from '../../lib/memory.mjs';
 import { colors as c } from './theme';
 import { SectionHeader } from './components';
 
-const SOURCE: Record<MemoryFact['source_type'], string> = { self_stated: '본인이 말함', stated_by_giver: '직접 말씀하심', observed_outcome: '지난 선물 반응', inferred: '추정' };
-const KIND: Record<MemoryFact['kind'], string> = { preference: '취향', excluded_category: '제외', allergy: '알레르기', profile: '프로필' };
-const level = (fact: MemoryFact) => { const p = confidence(fact); return p >= 0.8 ? '높음' : p >= 0.5 ? '보통' : '낮음'; };
+const SOURCE: Record<MemoryFact['source_type'], string> = { self_stated: '본인이 말함', stated_by_giver: '직접 말씀하셨어요', observed_outcome: '선물 반응으로 알았어요', inferred: '짐작했어요' };
+const KIND: Record<MemoryFact['kind'], string> = { preference: '취향', excluded_category: '빼는 선물', allergy: '알레르기', profile: '정보' };
+const level = (fact: MemoryFact) => { const p = confidence(fact); return p >= 0.8 ? '확실해요' : p >= 0.5 ? '아마 그래요' : '잘 모르겠어요'; };
 const describe = (fact: MemoryFact) => fact.kind === 'preference' ? `${conditionLabel(fact.value)} ${fact.polarity > 0 ? '좋아함' : '싫어함'}` : conditionLabel(fact.value);
 
 type Props = { store: ReturnType<typeof usePersonalization>; saved: Gift[]; disabled: boolean };
@@ -29,10 +29,10 @@ export function PersonalizationPanel({ store, saved, disabled: chatPending }: Pr
     </Pressable>
   );
   return <View>
-    <SectionHeader title={`받는 사람 ${data.persons.length}명`} />
+    <SectionHeader title={`받는 분 ${data.persons.length}명`} />
     <View style={styles.panel}>
     {!!store.error && <View><Text accessibilityRole="alert" style={styles.text}>{store.error}</Text>{!store.ready && action('다시 불러오기', store.retry)}</View>}
-    {store.ready && !data.persons.length && <Text style={styles.text}>AI 추천 대화에서 받는 분과 취향·알레르기를 말하면 여기에 기억돼요. 다음 대화에서 같은 분을 말하면 묻지 않고 반영해요.</Text>}
+    {store.ready && !data.persons.length && <Text style={styles.text}>대화에서 말씀하신 받는 분의 취향과 알레르기를 기억해 둘게요. 다음에는 다시 묻지 않아요.</Text>}
     {data.persons.map(person => {
       const facts = activeFacts(data, person.id);
       const gifts = data.giftEvents.filter(e => e.person_id === person.id);
@@ -45,7 +45,7 @@ export function PersonalizationPanel({ store, saved, disabled: chatPending }: Pr
         {expanded && <>
           {!facts.length && <Text style={styles.text}>기억한 내용이 없어요.</Text>}
           {facts.map(fact => <View key={fact.id} style={styles.fact}>
-            <Text style={styles.text}>{KIND[fact.kind]} · {describe(fact)} · {SOURCE[fact.source_type]} · {fact.kind === 'allergy' ? '항상 제외' : `신뢰도 ${level(fact)}`}</Text>
+            <Text style={styles.text}>{KIND[fact.kind]} · {describe(fact)} · {SOURCE[fact.source_type]} · {fact.kind === 'allergy' ? '항상 빼요' : level(fact)}</Text>
             <View style={styles.actions}>
               {fact.kind === 'preference' && action(fact.polarity > 0 ? '싫어함으로 고치기' : '좋아함으로 고치기', () => void store.update(old => flipFact(old, fact.id, now(), randomUUID)), undefined, `${describe(fact)}, ${fact.polarity > 0 ? '싫어함으로 고치기' : '좋아함으로 고치기'}`)}
               {action('삭제', () => void store.update(old => deleteFact(old, fact.id)), fact.kind === 'allergy' ? '알레르기 기억을 지우면 다음 대화에서 자동으로 제외하지 않아요' : undefined, `${KIND[fact.kind]} ${describe(fact)} 삭제`)}
@@ -53,7 +53,7 @@ export function PersonalizationPanel({ store, saved, disabled: chatPending }: Pr
           </View>)}
           <Text style={styles.subtitle}>준 선물</Text>
           {gifts.map(event => <View key={event.id} style={styles.fact}>
-            <Text style={styles.text}>{event.snapshot.name} · {event.given_on} · {event.outcome === 'liked' ? '좋아했어요' : event.outcome === 'disliked' ? '별로였어요' : '반응 기록 전'}</Text>
+            <Text style={styles.text}>{event.snapshot.name} · {event.given_on} · {event.outcome === 'liked' ? '좋아했어요' : event.outcome === 'disliked' ? '별로였어요' : '반응을 아직 몰라요'}</Text>
             <View style={styles.actions}>
               {event.outcome === 'unknown' && action('좋아했어요', () => void store.update(old => setGiftOutcome(old, event.id, 'liked', now(), randomUUID)))}
               {event.outcome === 'unknown' && action('별로였어요', () => void store.update(old => setGiftOutcome(old, event.id, 'disliked', now(), randomUUID)))}
