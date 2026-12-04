@@ -53,7 +53,9 @@ import {
   Clock3,
   Brain,
   CircleHelp,
+  CircleUserRound,
   MessageCircle,
+  Settings,
   Cake,
   Gem,
   GraduationCap,
@@ -1101,6 +1103,20 @@ export function AppContent({
                 <View style={s.pageHeading}>
                   <Text accessibilityRole="header" style={s.pageTitle}>마이페이지</Text>
                 </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="내 프로필"
+                  accessibilityHint={loggedIn ? '계정 관리 열기' : '로그인 화면 열기'}
+                  onPress={() => router.push(loggedIn ? '/account' : '/login')}
+                  style={s.myProfile}
+                >
+                  <View style={s.myProfileIcon}><CircleUserRound size={26} color={c.primary} /></View>
+                  <View style={s.flex}>
+                    <Text style={s.sectionTitle}>내 프로필</Text>
+                    <Text style={s.small}>{loggedIn ? '계정 관리' : '로그인하기'}</Text>
+                  </View>
+                  <ChevronRight size={20} color={c.muted} />
+                </Pressable>
                 <View style={s.accountSection}>
                   <Text accessibilityRole="header" style={s.myGroupTitle}>내 쇼핑 활동</Text>
                   <View style={s.myShortcuts}>
@@ -1149,6 +1165,20 @@ export function AppContent({
                 </View>
                 <View style={s.accountSection}>
                   <Text accessibilityRole="header" style={s.myGroupTitle}>AI 추천 관리</Text>
+                  <MyPageMenu title="지난 대화" icon={MessageCircle} expanded={myPageSection === 'history'} onPress={() => toggleMyPageSection('history')} />
+                  {myPageSection === 'history' && (
+                    <PastChats
+                      chats={pastChats}
+                      busy={chatPending}
+                      open={async chat => {
+                        await resumePastChat(chat);
+                        setComparisonId(null);
+                        setAttachments([]);
+                        navigate('chat');
+                      }}
+                      remove={loggedIn ? deletePastChat : undefined}
+                    />
+                  )}
                   <MyPageMenu title="AI가 기억한 정보" icon={Brain} expanded={myPageSection === 'memory'} onPress={() => toggleMyPageSection('memory')} />
                   {myPageSection === 'memory' && <PersonalizationPanel store={memory} saved={saved} disabled={chatPending} />}
                   <View style={s.myFeedback}>
@@ -1166,27 +1196,11 @@ export function AppContent({
                       ? '같은 대화에서 조건이 같으면 좋아요·싫어요가 다음 추천 순위에 반영돼요.'
                       : '저장된 피드백을 추천 순위에 반영하지 않아요.'}</Text>
                   </View>
-                  <MyPageMenu title="지난 대화" icon={MessageCircle} expanded={myPageSection === 'history'} onPress={() => toggleMyPageSection('history')} />
-                  {myPageSection === 'history' && (
-                    <PastChats
-                      chats={pastChats}
-                      busy={chatPending}
-                      open={async chat => {
-                        await resumePastChat(chat);
-                        setComparisonId(null);
-                        setAttachments([]);
-                        navigate('chat');
-                      }}
-                      remove={loggedIn ? deletePastChat : undefined}
-                    />
-                  )}
                 </View>
                 <View style={s.accountSection}>
-                  <Text accessibilityRole="header" style={s.myGroupTitle}>서비스 설정</Text>
-                  <MyPageMenu title={loggedIn ? '계정 설정' : '로그인하기'} icon={User} onPress={() => router.push(loggedIn ? '/account' : '/login')} />
+                  <Text accessibilityRole="header" style={s.myGroupTitle}>설정 및 지원</Text>
                   <View style={s.myTextSize}><LargeTextSwitch /></View>
-                </View>
-                <View style={s.accountSection}>
+                  <MyPageMenu title="계정 설정" icon={Settings} onPress={() => router.push(loggedIn ? '/account' : '/login')} />
                   <MyPageMenu title="도움말" icon={CircleHelp} expanded={myPageSection === 'help'} onPress={() => toggleMyPageSection('help')} />
                   {myPageSection === 'help' && (
                     <Text style={s.help}>
@@ -2168,6 +2182,11 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
+  myProfile: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 80,
+    marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 20, backgroundColor: c.white,
+  },
+  myProfileIcon: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: c.tint },
   myGroupTitle: { marginHorizontal: 16, marginTop: 4, marginBottom: 4, fontFamily: f.bold, fontSize: 16, color: c.text },
   myShortcuts: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 4 },
   myShortcut: { flex: 1, minHeight: 80, gap: 4, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 4, borderRadius: 12, backgroundColor: c.background },
