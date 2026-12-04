@@ -90,7 +90,7 @@ export function LargeTextSwitch() {
 }
 
 const s = StyleSheet.create({
-  control: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 12, gap: 7, borderRadius: 22, backgroundColor: c.white },
+  control: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 10, gap: 7, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.white },
   controlActive: { backgroundColor: c.tint, borderColor: c.primary },
   label: { fontFamily: f.medium, fontSize: 13, color: c.text },
 });

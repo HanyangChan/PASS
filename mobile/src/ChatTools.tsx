@@ -310,7 +310,7 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
 }
 const s = StyleSheet.create({
   conditionCard: {
-    marginHorizontal: 12, marginTop: 8, marginBottom: 4, borderRadius: 20, backgroundColor: c.white, overflow: 'hidden',
+    marginHorizontal: 16, marginTop: 12, marginBottom: 4, borderWidth: 1, borderColor: c.border, borderRadius: 18, backgroundColor: c.white, overflow: 'hidden',
     ...(Platform.OS === 'web' ? { userSelect: 'none' } : {}),
   },
   conditionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, minHeight: 48 },

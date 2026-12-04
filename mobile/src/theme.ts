@@ -19,5 +19,3 @@ export const fonts = {
   medium: 'NotoSansKR_500Medium',
   bold: 'NotoSansKR_700Bold',
 };
-// Three radii, by size: page sections, cards inside them, controls.
-export const radius = { section: 24, card: 16, control: 12 };
