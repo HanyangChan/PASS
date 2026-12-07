@@ -218,8 +218,6 @@ const s = StyleSheet.create({
   },
   card: {
     backgroundColor: c.white,
-    borderWidth: 1,
-    borderColor: c.border,
     borderRadius: 16,
     padding: 12,
     marginHorizontal: 16,

@@ -54,17 +54,25 @@ function useReducedMotion() {
 }
 
 type Step = { title: string; detail?: string; status: 'done' | 'waiting' | 'active' };
+const REASON_STAGE_DELAY_MS = 1200;
 
 export function ThinkingSteps({ text, notes }: { text: string; notes: string[] }) {
   const reduced = useReducedMotion();
+  const [showReasonStage, setShowReasonStage] = useState(false);
+  const [pulse] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    // The API returns one reply. This delay estimates the transition while it is pending.
+    const timer = setTimeout(() => setShowReasonStage(true), REASON_STAGE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   const steps: Step[] = [
     { title: '요청 확인', status: 'done', detail: text ? `“${text.length > 40 ? `${text.slice(0, 40)}…` : text}”` : undefined },
     ...(notes.length ? [{ title: '받는 사람 기억 확인', status: 'done' as const, detail: notes.slice(0, 3).join(', ') }] : []),
-    // The server returns a single response. Candidate comparison has no separate completion signal.
-    { title: '조건에 맞는 후보 비교', status: 'waiting' },
-    { title: '추천 이유 정리', status: 'active', detail: '진행 중 · 응답을 기다리고 있어요' },
+    { title: '조건에 맞는 후보 비교', status: showReasonStage ? 'done' : 'active' },
+    { title: '추천 이유 정리', status: showReasonStage ? 'active' : 'waiting' },
   ];
-  const [pulse] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (reduced) return;
     const loop = Animated.loop(Animated.sequence([
@@ -93,7 +101,7 @@ export function ThinkingSteps({ text, notes }: { text: string; notes: string[] }
               {i < steps.length - 1 && <View style={[s.line, done && s.lineDone]} />}
             </View>
             <View style={s.stepBody}>
-              <Text style={[s.stepTitle, active && s.stepActive]}>{step.title}</Text>
+              <Text style={[s.stepTitle, active && s.stepActive]}>{step.title}{active ? ' 중' : ''}</Text>
               {step.detail && <Text style={s.stepDetail}>{step.detail}</Text>}
             </View>
           </View>
