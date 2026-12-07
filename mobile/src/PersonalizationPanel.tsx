@@ -49,11 +49,14 @@ export function PersonalizationPanel({ store, saved, disabled: chatPending }: Pr
     </Pressable>
   );
   return <View>
-    <SectionHeader title={`받는 분 ${data.persons.length}명`} />
+    {store.ready && <SectionHeader title={`받는 분 ${data.persons.length}명`} />}
     <View style={styles.panel}>
     <Text style={styles.text}>다음 선물 추천에 활용되는 정보예요.</Text>
     {!!store.error && <View><Text accessibilityRole="alert" style={styles.text}>{store.error}</Text>{!store.ready && <Pressable accessibilityRole="button" onPress={store.retry} style={styles.action}><Text style={styles.actionText}>다시 불러오기</Text></Pressable>}</View>}
-    {store.ready && !data.persons.length && <Text style={styles.text}>대화에서 말씀하신 받는 분의 취향과 알레르기를 기억해 둘게요. 다음에는 다시 묻지 않아요.</Text>}
+    {!store.ready && !store.error && <Text style={styles.text}>기억한 정보를 불러오고 있어요.</Text>}
+    {store.ready && !data.persons.length && (
+      <Text style={styles.text}>아직 기억한 정보가 없어요. 대화에서 “엄마는 커피를 좋아하시고 땅콩 알레르기가 있어요”처럼 받는 분의 취향이나 알레르기를 알려주세요.</Text>
+    )}
     {data.persons.map(person => {
       const facts = activeFacts(data, person.id);
       const gifts = data.giftEvents.filter(e => e.person_id === person.id);

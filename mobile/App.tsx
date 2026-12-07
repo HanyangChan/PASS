@@ -270,10 +270,11 @@ export function AppContent({
   const router = useRouter();
   const { user } = useAuth();
   const loggedIn = user !== null;
+  const profileCaption = user ? user.email : '로그인하면 다른 기기에서도 볼 수 있어요';
   const [attachments, setAttachments] = useState<string[]>([]);
   const [draftFilters, setDraftFilters] = useState(defaultRankingFilters);
   const [composerFocused, setComposerFocused] = useState(false);
-  // The A/B/C slider starts folded so the chat has room; the line under the composer shows the mode.
+  // The mode picker starts folded so the chat has room.
   const [agentPanelOpen, setAgentPanelOpen] = useState(false);
   const screen = activeScreen ?? baseScreen;
   const detail = detailPage ? selectedDetail : null;
@@ -779,7 +780,7 @@ export function AppContent({
                 <View style={s.greeting}>
                   <Text style={s.subtitle}>안녕하세요 👋</Text>
                   <Text style={s.headline}>
-                    오늘은 어떤 선물을{'\n'}찾고 계신가요?
+                    어떤 선물을{'\n'}찾고 계신가요?
                   </Text>
                   <Pressable
                     accessibilityRole="button"
@@ -801,7 +802,7 @@ export function AppContent({
                     <View style={s.flex}>
                       <Text style={s.eventBannerText}>
                         {upcomingEvents.length === 1
-                          ? `${upcomingEvents[0].title} ${eventKindMeta[upcomingEvents[0].kind].label}이 ${ddayLabel(daysUntil(upcomingEvents[0].date))} 남았어요`
+                          ? `${upcomingEvents[0].title} · ${ddayLabel(daysUntil(upcomingEvents[0].date))}`
                           : `다가오는 이벤트가 ${upcomingEvents.length}개 있어요`}
                       </Text>
                     </View>
@@ -1089,7 +1090,19 @@ export function AppContent({
                     {!surveyMode && <AgentModeToggle expanded={agentPanelOpen} onToggle={() => setAgentPanelOpen(old => !old)} />}
                   </View>
                   {attachments.length > 0 && <View style={s.attachmentRow}>{attachments.map(name => <Pressable key={name} accessibilityRole="button" accessibilityLabel={`${name} 첨부 제거`} onPress={() => setAttachments(old => old.filter(item => item !== name))} style={s.attachmentChip}><Text style={s.small}>{name} ×</Text></Pressable>)}</View>}
-                  {!surveyMode && agentPanelOpen && <AgentModeControl value={agentMode} onChange={changeAgentMode} disabled={chatPending} connected={agentConnected} />}
+                  {!surveyMode && agentPanelOpen && (
+                    <AgentModeControl
+                      value={agentMode}
+                      onChange={next => {
+                        if (!changeAgentMode(next)) return;
+                        setComparisonId(null);
+                        followLatestChat();
+                        inputRef.current?.focus();
+                      }}
+                      disabled={chatPending}
+                      connected={agentConnected}
+                    />
+                  )}
                   <View style={s.composer}>
                     <AttachmentPicker onSelect={name => setAttachments(old => [...new Set([...old, name])])}/>
                     <View style={[s.inputShell, composerFocused && s.inputShellFocused]}>
@@ -1195,14 +1208,14 @@ export function AppContent({
                     </View>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={loggedIn ? '내 프로필, 계정 관리' : '로그인하기'}
+                      accessibilityLabel={user?.email ? `내 프로필, ${user.email}` : loggedIn ? '내 프로필' : '로그인하기'}
                       onPress={() => router.push(loggedIn ? '/account' : '/login')}
                       style={({ pressed }) => [s.myProfile, pressed && s.menuRowPressed]}
                     >
                       <CircleUser size={36} color={c.text} />
                       <View style={s.flex}>
                         <Text style={s.sectionTitle}>{loggedIn ? '내 프로필' : '로그인하기'}</Text>
-                        <Text style={s.small}>{loggedIn ? '계정 관리' : '로그인하면 다른 기기에서도 볼 수 있어요'}</Text>
+                        {profileCaption && <Text style={s.small}>{profileCaption}</Text>}
                       </View>
                       <ChevronRight size={20} color={c.muted} />
                     </Pressable>
@@ -1227,7 +1240,12 @@ export function AppContent({
                     </View>
                     <Text accessibilityRole="header" style={s.myGroup}>AI 추천 관리</Text>
                     <MenuRow Icon={MessageCircle} label="지난 대화" value={`${pastChats.length}개`} onPress={() => setMyPanel('chats')} />
-                    <MenuRow Icon={Brain} label="AI가 기억한 정보" value={`받는 분 ${memory.data.persons.length}명`} onPress={() => setMyPanel('memory')} />
+                    <MenuRow
+                      Icon={Brain}
+                      label="AI가 기억한 정보"
+                      value={memory.ready ? `받는 분 ${memory.data.persons.length}명` : memory.error ? '불러오기 실패' : '불러오는 중'}
+                      onPress={() => setMyPanel('memory')}
+                    />
                     <MenuRow Icon={ToggleLeft} label="지난 피드백 반영" value={feedbackEnabled ? '켜짐' : '꺼짐'} onPress={() => setMyPanel('feedback')} />
                     <Text accessibilityRole="header" style={s.myGroup}>설정 및 지원</Text>
                     {/* A switch changes the setting in place: no extra page for a single on/off. */}
@@ -1464,11 +1482,6 @@ function usePassState() {
   const [cardFeedback, setCardFeedback] = useState<CardFeedback[]>([]);
   const cardFeedbackRef = useRef<CardFeedback[]>([]);
   const chatFlight = useRef<{ revision: number; controller: AbortController | null }>({ revision: 0, controller: null });
-  const changeAgentMode = useCallback((next: ChatAgentMode) => {
-    if (chatFlight.current.controller) return;
-    setAgentMode(next);
-    setChatError('');
-  }, []);
   const recordGiftView = (gift: Gift) => {
     setDetail(gift);
     setHeroFailed(false);
@@ -1562,11 +1575,11 @@ function usePassState() {
     }
   };
   useEffect(() => {
-    if (ready && restoredRecommendations === null && serverChat && !chatFlight.current.controller &&
-        (recommendation?.key !== JSON.stringify(session) || recommendation?.agentMode !== agentMode)) void runChat('view', '');
-    // Refresh server ranking after restoration or a mode change; successful turns already include it.
+    if (ready && messages.length && restoredRecommendations === null && serverChat && !chatFlight.current.controller &&
+        recommendation?.key !== JSON.stringify(session)) void runChat('view', '');
+    // Restore ranking for an existing conversation without saved recommendations.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, serverChat, agentMode]);
+  }, [ready, serverChat]);
   // Account: the in-memory list is stamped with the conversation id inside cloudRecords. Guest: the
   // device log is keyed by a per-chat session id. Neither path runs on every tap; see the scheduler.
   const saveFeedbackNow = useCallback(() => {
@@ -1633,6 +1646,12 @@ function usePassState() {
     const next = chatService.createSession();
     setSession(next); setMessages([]);
     return next;
+  };
+  const changeAgentMode = (next: ChatAgentMode) => {
+    if (next === agentMode || chatFlight.current.controller) return false;
+    resetChat();
+    setAgentMode(next);
+    return true;
   };
   const resumePastChat = async (chat: PastChat) => {
     if (!ready || chatFlight.current.controller) throw new Error('현재 요청을 마친 후 다시 시도해주세요.');
@@ -1842,8 +1861,17 @@ function usePassState() {
   };
 }
 const PassContext = createContext<ReturnType<typeof usePassState> | null>(null);
+function reportWebStartup(stage: 'app' | 'session' | 'ready' | 'failed') {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pass-startup-progress', { detail: stage }));
+  }
+}
+
 export function PassProvider({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth();
+  useEffect(() => {
+    reportWebStartup(ready ? 'session' : 'app');
+  }, [ready]);
   if (!ready) return <View style={s.loading}><ActivityIndicator color={c.primary} /></View>;
   return <AccountPassProvider key={user?.id ?? 'guest'}>{children}</AccountPassProvider>;
 }
@@ -1858,6 +1886,11 @@ function AccountPassProvider({ children }: { children: React.ReactNode }) {
     NotoSansKR_500Medium,
     NotoSansKR_700Bold,
   });
+  const startupFinished = (loaded || Boolean(error)) && value.ready;
+  useEffect(() => {
+    if (value.loadError) reportWebStartup('failed');
+    else if (startupFinished) reportWebStartup('ready');
+  }, [startupFinished, value.loadError]);
   if (!loaded && !error)
     return (
       <View style={s.loading}>
