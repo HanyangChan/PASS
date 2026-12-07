@@ -5,6 +5,7 @@ import { createLocalChatService } from '../src/services/chatService.ts';
 import { createServerChatService } from '../src/services/serverChatService.ts';
 import { createHistoryRepository, decodeHistory, rankingFeedback, historyKey } from '../src/chatHistory.ts';
 import { cardReason } from '../src/cardReason.ts';
+import { singleInitial } from '../../lib/single-gift.mjs';
 const products = JSON.parse(readFileSync(new URL('../../tests/fixtures/food-demo.json', import.meta.url)));
 const memory = () => { const m = new Map(); return { getItem: async k => m.get(k) ?? null, setItem: async (k, v) => { m.set(k, v); }, m }; };
 const fb = (giftId, helpful, at, conversationId = 'c') => ({ conversationId, giftId, rank: 1, helpful, agentMode: 'local', engineMode: 'local', reason: 'r', at });
@@ -82,4 +83,12 @@ test('rating a reopened guest chat updates its saved feedback without rewriting 
   assert.deepEqual(restored, [{ ...chat, feedback: [{ ...vote, conversationId: 'resume' }] }]);
   await repo.saveFeedback(chat.id, []);
   assert.deepEqual(await repo.load(), [chat]);
+});
+
+
+test('the sample birthday card explains its past gift and calls out an exceeded budget', () => {
+ const conditions = { ...singleInitial(), recipients: ['친구'], occasion: '생일' };
+ const item = { birthday_gift_history: true };
+ assert.match(cardReason(item, conditions), /작년에 친구에게 생일 선물로 드렸어요/);
+ assert.match(cardReason({...item, over_budget: true}, conditions), /예산 초과/);
 });

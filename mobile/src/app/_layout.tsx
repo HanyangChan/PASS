@@ -4,7 +4,7 @@ import { PassProvider } from '../../App';
 import { PrototypeProvider } from '../PrototypeFlows';
 import { AuthProvider } from '../auth/AuthProvider';
 import { TextSizeProvider } from '../Typography';
-import { colors } from '../theme';
+import { colors, mobileWebMaxWidth } from '../theme';
 export default function RootLayout() {
   return (
     <View style={styles.shell}>
@@ -18,5 +18,5 @@ export default function RootLayout() {
 }
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: colors.background, alignItems: 'center' },
-  app: { flex: 1, width: '100%', backgroundColor: colors.background, ...(Platform.OS === 'web' ? { maxWidth: 480 } : {}) },
+  app: { flex: 1, width: '100%', backgroundColor: colors.background, ...(Platform.OS === 'web' ? { maxWidth: mobileWebMaxWidth } : {}) },
 });

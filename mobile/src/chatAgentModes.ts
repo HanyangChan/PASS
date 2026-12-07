@@ -1,7 +1,8 @@
+// Letters stay internal (research logs); people see plain words.
 export const chatAgentModes = [
-  { id: 'A', agent: 'a-router', title: '규칙 우선', description: '규칙 우선 · 필요할 때 AI 활용' },
-  { id: 'B', agent: 'full-chat', title: '풀 에이전트', description: '모든 대화에서 AI 판단' },
-  { id: 'C', agent: 'full-chat-feedback-2', title: '피드백 에이전트', description: '필요 시 수정 · 최대 2회 검토' },
+  { id: 'B', agent: 'full-chat', title: '빠르게', description: 'AI가 대화를 보고 선물을 골라요' },
+  { id: 'C', agent: 'full-chat-feedback-2', title: '꼼꼼하게', description: 'AI가 고른 선물을 한 번 더 검토해요' },
 ] as const;
 
 export type ChatAgentMode = typeof chatAgentModes[number]['agent'];
+export const defaultChatAgentMode = chatAgentModes[0].agent;

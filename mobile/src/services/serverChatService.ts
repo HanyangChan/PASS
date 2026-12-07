@@ -4,7 +4,8 @@ import type { createLocalChatService } from './chatService';
 import type { ChatAgentMode } from '../chatAgentModes';
 import type { FeedbackSignal } from '../chatHistory.ts';
 import type { MemoryContext } from './personalization.ts';
-export type ServerChatAgentMode = ChatAgentMode;
+// The recording route can still replay the original A mode.
+export type ServerChatAgentMode = ChatAgentMode | 'a-router';
 type View = ReturnType<ReturnType<typeof createLocalChatService>['view']>;
 type Auth = { getSession(): Promise<{ data: { session: { access_token: string; user: { id: string } } | null }; error: unknown }> };
 export function resolveChatUrl(value?: string) {
@@ -42,7 +43,7 @@ export function createServerChatService(endpoint: string, auth: Auth, owner: str
         throw new Error(response.status === 503 && typeof failure?.code === 'string' && Object.hasOwn(failures, failure.code) ? failures[failure.code] : messages[response.status] ?? '추천 요청에 실패했어요.');
       }
       const turn = await response.json();
-      if (agentMode && turn.agent !== agentMode) throw new Error('선택한 응답 방식을 적용하지 못했어요. 다시 시도해주세요.');
+      if (agentMode && turn.agent !== agentMode) throw new Error('선택한 추천 방식을 적용하지 못했어요. 다시 시도해주세요.');
       try { validateState(turn.session?.state); } catch { throw new Error('추천 서버 응답 형식을 확인해주세요.'); }
       if (!Array.isArray(turn.session.issues) || turn.session.issues.some((v: unknown) => typeof v !== 'string') || typeof turn.message !== 'string' ||
         !['rules', 'rules_fast', 'llm'].includes(turn.mode) || !turn.view || !Array.isArray(turn.view.result?.items) ||

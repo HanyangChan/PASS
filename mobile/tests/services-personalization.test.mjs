@@ -6,7 +6,7 @@ import { engineState } from '../../lib/single-gift.mjs';
 import { confidence } from '../../lib/memory.mjs';
 import {
   createPersonalizationRepository, createCloudPersonalization, emptyPersonalization, rememberTurn, personalizeSession, protectRememberedAllergies,
-  decodePersonalization, switchRecipient, assertSameRecipient, recordGift, setGiftOutcome, flipFact, deleteFact, deletePerson, activeFacts, personNamed,
+  decodePersonalization, switchRecipient, assertSameRecipient, recordGift, setGiftOutcome, flipFact, deleteFact, editFactValue, deletePerson, activeFacts, personNamed,
   migrateV1, recipientsInText, relationOf, memoryContext,
 } from '../src/services/personalization.ts';
 
@@ -119,6 +119,15 @@ test('the giver can correct, delete a fact, or delete a whole person', () => {
   const allergy = activeFacts(data, person.id).find(f => f.kind === 'allergy');
   assert.deepEqual(personalizeSession(session(), deleteFact(data, allergy.id), '엄마 선물').session.state.excluded_ingredients, []);
   assert.deepEqual(deletePerson(recordGift(data, '엄마', gift('a', '차'), null, '2026-11-01T00:00:00Z', uuid), person.id), emptyPersonalization());
+});
+test('the giver can replace a remembered allergen and the next chat recalls the correction', () => {
+  const data = memory();
+  const fact = data.facts.find(item => item.kind === 'allergy');
+  const now = '2026-11-01T00:00:00Z';
+  assert.throws(() => editFactValue(data, fact.id, '미정', now, uuid), /추천에서 사용할 수 있는 항목/);
+  const edited = editFactValue(data, fact.id, '견과류', now, uuid);
+  assert.deepEqual(personalizeSession(session(), edited, '엄마 선물').session.state.excluded_ingredients, ['견과류']);
+  assert.equal(edited.facts.some(item => item.id === fact.id), false);
 });
 test('stored person names are recognised and relations are guessed conservatively', () => {
   const data = said(emptyPersonalization(), '할머니', { excluded_ingredients: ['우유'] });

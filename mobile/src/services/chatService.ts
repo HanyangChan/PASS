@@ -8,7 +8,7 @@ import type { FeedbackSignal } from '../chatHistory.ts';
 import type { MemoryContext } from './personalization.ts';
 
 type Product = EngineProduct;
-type RankedProduct = Product & { total: number };
+type RankedProduct = Product & { total: number; birthday_gift_history?: boolean };
 
 // The local implementation is the guest/offline recommendation path.
 // Only this service knows the engine's internal single-gift state conversion.
@@ -41,7 +41,7 @@ export function createLocalChatService(products: Product[], feedback: FeedbackSi
       };
     },
     toGift(product: RankedProduct, conditions: Conditions): Gift {
-      return { ...giftFromProduct(product), price: product.total, shippingIncluded: conditions.budget.shipping_included === true };
+      return { ...giftFromProduct(product), price: product.total, shippingIncluded: !product.birthday_gift_history && conditions.budget.shipping_included === true };
     },
   };
 }

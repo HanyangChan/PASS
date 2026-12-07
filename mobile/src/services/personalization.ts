@@ -5,6 +5,7 @@ import { applyOutcome, AVOID_TAGS, confidence, factsToConditions, mergeFacts, pr
 import { decodeGifts } from '../storage.ts';
 import { extract, initial } from '../../../lib/engine.mjs';
 import { singleInitial } from '../../../lib/single-gift.mjs';
+import { conditionValue } from './conditionLabels.ts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CalendarEvent, ChatSession, Conditions, Gift } from '../domain.ts';
 
@@ -79,6 +80,22 @@ export function flipFact(data: Personalization, id: string, now: string, uuid: U
 // Deleting is the user's right: rows are removed, not retired.
 export function deleteFact(data: Personalization, id: string): Personalization {
   return { ...data, facts: data.facts.filter(f => f.id !== id).map(f => f.superseded_by === id ? { ...f, superseded_by: null } : f) };
+}
+export function editFactValue(data: Personalization, id: string, label: string, now: string, uuid: Uuid): Personalization {
+  const fact = data.facts.find(f => f.id === id && active(f));
+  if (!fact) return data;
+  const field = fact.kind === 'allergy' ? 'excluded_ingredients'
+    : fact.kind === 'excluded_category' ? 'excluded_categories' : 'preferences';
+  const value = conditionValue(label.trim(), field);
+  if (value === fact.value) return data;
+  const proposal = { ...fact, id: uuid(), value, source_type: 'stated_by_giver' as const };
+  try {
+    validateFact(proposal);
+  } catch {
+    throw new Error('추천에서 사용할 수 있는 항목을 입력해주세요.');
+  }
+  const facts = mergeFacts(data.facts, [proposal], now) as MemoryFact[];
+  return deleteFact({ ...data, facts }, id);
 }
 export function deletePerson(data: Personalization, id: string): Personalization {
   return { persons: data.persons.filter(p => p.id !== id), facts: data.facts.filter(f => f.person_id !== id), giftEvents: data.giftEvents.filter(e => e.person_id !== id) };

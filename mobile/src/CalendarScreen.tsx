@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Typography';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react-native';
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2, X } from 'lucide-react-native';
 import { Chip } from './components';
 import { calendarEventKinds, type CalendarEvent, type CalendarEventKind } from './domain';
 import { daysUntil, isValidMonthDay, nextOccurrence, sortByUpcoming } from './services/calendarDates';
-import { colors as c, fonts as f } from './theme';
+import { colors as c, fonts as f, mobileWebMaxWidth } from './theme';
+import { sheetStyles } from './sheetStyles';
 
 export const eventKindMeta = {
   birthday: { label: '생일', emoji: '🎂' },
@@ -24,9 +25,10 @@ type Props = {
   onRetry: () => void;
   onAdd: (title: string, date: string, kind: CalendarEventKind) => void;
   onRemove: (id: string) => void;
+  onRecommend: (event: CalendarEvent) => void;
 };
 
-export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRemove }: Props) {
+export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRemove, onRecommend }: Props) {
   const scrollRef = useRef<ScrollView>(null);
   const [selected, setSelected] = useState(() => new Date());
   const [showForm, setShowForm] = useState(false);
@@ -170,7 +172,8 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
           {ready && <Text style={s.caption}>일정 {selectedEvents.length}개</Text>}
         </View>
         {selectedEvents.length ? selectedEvents.map(event => (
-          <View key={event.id} style={s.event}>
+          <View key={event.id} style={s.eventCard}>
+          <View style={s.eventRow}>
             <View style={s.eventIcon}><Text style={s.emoji}>{eventKindMeta[event.kind].emoji}</Text></View>
             <View style={s.flex}>
               <Text style={s.eventName}>{event.title}</Text>
@@ -190,6 +193,18 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
                 <Trash2 size={17} color={c.muted} />
               </Pressable>
             )}
+          </View>
+          {/* The event already says who and which day, so recommendations can start from it directly. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${event.title} 선물 추천받기`}
+            accessibilityHint="새 대화에서 이 기념일에 맞는 선물을 골라요"
+            onPress={() => onRecommend(event)}
+            style={({ pressed }) => [s.recommend, pressed && s.recommendPressed]}
+          >
+            <Sparkles size={16} color={c.primary} />
+            <Text style={s.actionLabel}>이 기념일의 선물 추천받기</Text>
+          </Pressable>
           </View>
         )) : ready && (
           <View style={s.event}>
@@ -212,12 +227,23 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
             {sorted.map(event => {
               const next = nextOccurrence(event.date, today);
               return (
-                <Pressable key={event.id} accessibilityRole="button" onPress={() => { selectDate(next); scrollRef.current?.scrollTo({ y: 0, animated: true }); }} style={s.agendaRow}>
-                  <Text style={s.agendaDate}>{next.getMonth() + 1}.{pad(next.getDate())}</Text>
-                  <Text style={[s.eventName, s.flex]}>{event.title}</Text>
-                  <Text style={s.dday}>{ddayLabel(daysUntil(event.date, today))}</Text>
-                  <ChevronRight size={15} color={c.muted} />
-                </Pressable>
+                <View key={event.id} style={s.agendaItem}>
+                  <Pressable accessibilityRole="button" onPress={() => { selectDate(next); scrollRef.current?.scrollTo({ y: 0, animated: true }); }} style={s.agendaRow}>
+                    <Text style={s.agendaDate}>{next.getMonth() + 1}.{pad(next.getDate())}</Text>
+                    <Text style={[s.eventName, s.flex]}>{event.title}</Text>
+                    <Text style={s.dday}>{ddayLabel(daysUntil(event.date, today))}</Text>
+                    <ChevronRight size={15} color={c.muted} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`다가오는 일정 ${event.title} 선물 추천받기`}
+                    onPress={() => onRecommend(event)}
+                    style={({ pressed }) => [s.recommend, pressed && s.recommendPressed]}
+                  >
+                    <Sparkles size={16} color={c.primary} />
+                    <Text style={s.actionLabel}>이 기념일의 선물 추천받기</Text>
+                  </Pressable>
+                </View>
               );
             })}
           </View>
@@ -227,7 +253,7 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
       <Modal visible={showForm} transparent animationType="fade" onRequestClose={() => setShowForm(false)}>
         <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View accessibilityViewIsModal style={s.sheet}>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.form}>
+            <ScrollView style={sheetStyles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.form}>
               <View style={s.heading}>
                 <Text accessibilityRole="header" style={[s.sectionTitle, s.flex]}>일정 추가</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel="일정 추가 닫기" style={s.iconButton} onPress={() => setShowForm(false)}>
@@ -296,13 +322,18 @@ const s = StyleSheet.create({
   event: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.white, borderRadius: 16, padding: 10 },
   eventIcon: { backgroundColor: c.tint, borderRadius: 12, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   emoji: { fontSize: 19 },
+  eventCard: { gap: 10, backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 16, padding: 10 },
+  eventRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  recommend: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: c.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  recommendPressed: { backgroundColor: c.tint },
   eventName: { color: c.text, fontFamily: f.bold, fontSize: 14, lineHeight: 22 },
   agenda: { backgroundColor: c.white, borderRadius: 16, overflow: 'hidden' },
-  agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
+  agendaItem: { paddingHorizontal: 12, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
+  agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8 },
   agendaDate: { minWidth: 38, color: c.muted, fontFamily: f.medium, fontSize: 13 },
   dday: { color: c.primary, backgroundColor: c.tint, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontFamily: f.bold, fontSize: 12 },
-  overlay: { flex: 1, backgroundColor: '#261C1855', justifyContent: 'center', alignItems: 'center', padding: 16 },
-  sheet: { backgroundColor: c.white, maxWidth: 448, width: '100%', maxHeight: '95%', borderRadius: 22, overflow: 'hidden' },
+  overlay: { flex: 1, backgroundColor: '#00000055', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  sheet: { backgroundColor: c.white, maxWidth: mobileWebMaxWidth - 32, width: '100%', maxHeight: '95%', borderRadius: 22, overflow: 'hidden' },
   form: { padding: 18, gap: 10 },
   formRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   label: { color: c.text, fontFamily: f.bold, fontSize: 14 },

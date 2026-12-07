@@ -11,14 +11,27 @@ const conversation={
   help:'받는 분·예산·취향·제외 조건을 알려주세요. 상품 추천, 추천 이유 설명, 가상 예산 비교를 도와드릴 수 있어요.',
   acknowledge:'네, 이어서 궁금한 점이나 바꾸고 싶은 선물 조건을 알려주세요.',
 };
+// Treat a stated dislike for toys as an exclusion, including casual phrases such as
+// “장난감 같은 거 싫어한다”, even when the model leaves the category unchanged.
+const toyExclusion = /(?:장난감|완구|레고)(?:\s*같은\s*(?:것|거|종류))?\s*(?:은|는|도|을|를)?\s*(?:싫어(?!하지|하진|하는 건 아니)|안\s*좋아|좋아하지\s*않|제외(?!하지|할 필요)|빼(?!지 마|지마)|말고)/;
+function excludeToys(state) {
+  return {
+    ...state,
+    excluded_categories:[...new Set([...state.excluded_categories, 'toy'])],
+    preferences:state.preferences.filter(value => value !== 'category:toy'),
+  };
+}
+
 export async function prototypeFullChatTurn(input,products,{env,fetcher,signal,decide,agentFactory=createAgent,ranking=APP_RANKING,...limits}={}) {
   const before=input.state;
   const catalog=products.map(p=>({...p,rating_count:p.rating_count??0}));
-  const session={...createSession('prototype-request'),state:engineState(before)};
+  const toysExcluded = ranking.includeBirthdayGiftHistory && input.operation === 'turn' && toyExclusion.test(input.text);
+  const session={...createSession('prototype-request'),state:engineState(toysExcluded ? excludeToys(before) : before)};
   const request={expectedVersion:0,...(input.operation==='turn'?{kind:'message',text:input.text}:input.operation==='conditions'?{kind:'patch',patch:input.routerPatch??input.patch}:{kind:'view'})};
   const pending=singleQuestion({state:before,issues:input.issues});
   const output=await agentFactory({env,fetcher,decide,ranking,...limits}).runTurn({session,request,products:catalog,pendingQuestion:input.issues[0]??(pending.key?pending.text:''),history:input.history??[],signal});
-  const state=publicState(output.session.state);
+  const resolved=publicState(output.session.state);
+  const state=toysExcluded ? excludeToys(resolved) : resolved;
   let issues=[];
   if(output.kind==='question') {
     const missing=await coreTurn({session:output.session,products:catalog,request:{kind:'view',expectedVersion:output.session.version}});

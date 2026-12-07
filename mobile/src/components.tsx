@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
-import { Star, ChevronRight } from 'lucide-react-native';
+import { Star, ChevronRight, Gift as GiftIcon } from 'lucide-react-native';
 import CheckIcon from '../assets/figma/check.svg';
 import HeartIcon from '../assets/figma/heart.svg';
 import { colors as c, fonts as f } from './theme';
@@ -47,9 +47,7 @@ export function GiftImage({ gift, size = 84 }: { gift: Gift; size?: number }) {
         />
       ) : (
         // Product cards show photos only (no category icons); a missing or broken photo leaves a plain tile.
-        <Text style={[s.small, { padding: 8, textAlign: 'center' }]}>
-          {failed ? '사진을 불러오지 못했어요' : '사진 없음'}
-        </Text>
+        <GiftIcon size={Math.round(size / 3)} color={c.subtle} />
       )}
     </View>
   );
@@ -306,7 +304,7 @@ const s = StyleSheet.create({
     position: 'absolute',
     top: 8,
     left: 8,
-    backgroundColor: '#FAF8F4EE',
+    backgroundColor: '#FFFFFFEE',
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,

@@ -39,11 +39,14 @@ async function readJson(request) {
     catch { throw new ApiError(400, 'invalid_request', '입력 형식을 확인해주세요.'); }
   } finally { clearTimeout(timeout); void reader.cancel().catch(() => {}); }
 }
-function explicitGiftPatch(text, state, shoppingText) {
+function explicitGiftPatch(text, state, shoppingText, fullChat) {
   const occasion = occasionReply(text);
   if (occasion) return { occasion };
   const shopping = shoppingText?.(text);
-  if (!shopping && !hasOccasionPhrase(text)) return null;
+  const explicitOccasion = fullChat
+    ? /(?:명절|설날|추석|한가위)(?:에)?\s*(?:(?:드릴|줄|드리는|주는)\s+)?선물/.test(text)
+    : hasOccasionPhrase(text);
+  if (!shopping && !explicitOccasion) return null;
   const parsed = parseConditions(shopping ?? text, engineState(state));
   const patch = parsed.patch;
   if (parsed.unresolved || parsed.questions.length || parsed.limitations?.length || patch.quantity !== undefined ||
@@ -51,7 +54,7 @@ function explicitGiftPatch(text, state, shoppingText) {
   if (!patch.occasion && !patch.brand) return null;
   return patch;
 }
-function inputOf(raw, shoppingText) {
+function inputOf(raw, shoppingText, fullChat) {
   try {
     if (!raw || !['turn', 'conditions', 'view'].includes(raw.operation)) throw Error();
     const session = { ...raw.session, state: normalizeConditions(raw.session?.state).state };
@@ -60,7 +63,7 @@ function inputOf(raw, shoppingText) {
     let occasionText;
     if (raw.operation === 'turn') {
       const turn = validateRequest({ ...session, text: raw.text, history: raw.history, source: raw.source });
-      const patch = explicitGiftPatch(turn.text, session.state, shoppingText);
+      const patch = explicitGiftPatch(turn.text, session.state, shoppingText, fullChat);
       if (!patch || (session.issues.length && patch.excluded_ingredients)) return { ...turn, operation: 'turn' };
       occasionText = patch.occasion ? turn.text : undefined;
       raw = { operation: 'conditions', patch, clearIssues: false };
@@ -167,7 +170,10 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         const raw = await readJson(request);
         if (raw?.agentMode !== undefined && !selectableAgents.includes(raw.agentMode)) throw new ApiError(400,'invalid_request','응답 방식을 확인해주세요.');
         const chatAgent = raw?.agentMode ?? env.CHAT_AGENT;
-        const ranking = withMemory(feedbackRanking(raw?.feedback, raw?.feedbackScope), raw?.memory);
+        const ranking = {
+          ...withMemory(feedbackRanking(raw?.feedback, raw?.feedbackScope), raw?.memory),
+          ...(chatAgent === 'full-chat-feedback-2' ? { includeBirthdayGiftHistory: true } : {}),
+        };
         let llm;
         try { llm = resolveLlm(env, {extract,fetcher}); } catch { throw new ApiError(503,'configuration','LLM 연결 설정을 확인해주세요.'); }
         const fullChat=['full-chat','full-chat-feedback-1','full-chat-feedback-2'].includes(chatAgent);
@@ -177,7 +183,7 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         // The item filter keeps its current item in session.item_filter; agents never see that key.
         const carriedItem = raw?.session && Object.hasOwn(raw.session, 'item_filter') ? raw.session.item_filter : undefined;
         if (carriedItem !== undefined) { const { item_filter, ...rest } = raw.session; raw.session = rest; }
-        const input = inputOf(raw, shoppingText);
+        const input = inputOf(raw, shoppingText, fullChat);
         const flowerTurn = input.operation === 'turn' ? flowerAdvice?.(input) : null;
         if (flowerTurn) {
           const { question, message } = flowerTurn;

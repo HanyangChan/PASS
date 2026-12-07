@@ -46,6 +46,12 @@ export function TextSizeProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// For screens that draw their own 큰 글씨 row (mypage settings list).
+export function useTextSize() {
+  const { large, ready, setLarge } = useContext(TextSizeContext);
+  return { large, ready, setLarge };
+}
+
 export function useLargeText() {
   return useContext(TextSizeContext).large;
 }

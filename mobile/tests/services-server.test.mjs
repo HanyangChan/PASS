@@ -65,5 +65,5 @@ test('selected response mode is sent for chat, edits and view and verified in th
     const raw=JSON.parse(options.body);delete raw.agentMode;
     return transport.fetch(new Request(url,{...options,body:JSON.stringify(raw)}),{...config,CHAT_AGENT:'a-router'});
   });
-  await assert.rejects(mismatch.view(turn.session,undefined,'full-chat'),/선택한 응답 방식/);
+  await assert.rejects(mismatch.view(turn.session,undefined,'full-chat'),/선택한 추천 방식/);
 });
