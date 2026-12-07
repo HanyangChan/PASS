@@ -12,7 +12,6 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
-  Dimensions,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -26,6 +25,7 @@ import {
   Share,
   StyleSheet,
   Switch,
+  useWindowDimensions,
   type TextInput as NativeTextInput,
   View,
 } from 'react-native';
@@ -72,12 +72,13 @@ import {
 import SearchIcon from './assets/figma/search.svg';
 import FilterIcon from './assets/figma/filter.svg';
 import { colors as c, fonts as f } from './src/theme';
+import { sheetStyles } from './src/sheetStyles';
 import { LargeTextSwitch, Text, TextInput, useLargeText, useTextSize } from './src/Typography';
 import { CalendarScreen, ddayLabel, eventKindMeta } from './src/CalendarScreen';
 import { ChatTools } from './src/ChatTools';
 import { ChoiceSummary, memoryNotes, ThinkingSteps } from './src/ThinkingSteps';
 import { AgentModeControl, AgentModeStatus, AgentModeToggle } from './src/AgentModeControl';
-import type { ChatAgentMode } from './src/chatAgentModes';
+import { defaultChatAgentMode, type ChatAgentMode } from './src/chatAgentModes';
 import { AttachmentPicker } from './src/AttachmentPicker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { memoryContext, personalizeSession, emptyPersonalization, assertSameRecipient, protectRememberedAllergies, rememberTurn, createPersonalizationRepository, createCloudPersonalization } from './src/services/personalization';
@@ -148,7 +149,7 @@ function Button({ label, onPress, soft = false }: { label: string; onPress: () =
   );
 }
 type MyPanel = 'saved' | 'recent' | 'chats' | 'memory' | 'feedback' | 'help';
-const myPanelTitles: Record<MyPanel, string> = { saved: '찜한 선물', recent: '최근 본 선물', chats: '지난 대화', memory: 'AI가 기억한 정보', feedback: '내가 남긴 평가 반영', help: '도움말' };
+const myPanelTitles: Record<MyPanel, string> = { saved: '찜한 선물', recent: '최근 본 선물', chats: '지난 대화', memory: 'AI가 기억한 정보', feedback: '지난 피드백 반영', help: '도움말' };
 // A list row that opens one item; the value on the right shows the current state before opening it.
 function MenuRow({ Icon, label, value, onPress }: { Icon: React.ComponentType<{ size?: number; color?: string }>; label: string; value?: string; onPress: () => void }) {
   return (
@@ -374,7 +375,8 @@ export function AppContent({
   const removeEvent = (id: string) =>
     setEvents((old) => old.filter((e) => e.id !== id));
   const upcomingEvents = upcomingWithin(events, 7);
-  const displayedRecommendation = recommendation?.key === JSON.stringify(session) ? recommendation : null;
+  const displayedRecommendation = recommendation?.key === JSON.stringify(session)
+    && (recommendation.agentMode === (surveyMode ?? agentMode) || recommendation.agentMode === 'local') ? recommendation : null;
   const { question, result, comparison } = displayedRecommendation?.view ?? chatService.view(session);
   const toGift = (product: Parameters<typeof chatService.toGift>[0]): Gift =>
     chatService.toGift(product, session.state);
@@ -482,14 +484,29 @@ export function AppContent({
       ))}
     </ScrollView>
   );
-  // Where the sort menu opens: just below the button, right edges aligned.
-  const [sortAnchor, setSortAnchor] = useState<{ top: number; right: number } | null>(null);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const [sortAnchor, setSortAnchor] = useState<{ top: number; bottom: number; right: number } | null>(null);
+  const [sortMenuHeight, setSortMenuHeight] = useState<number | null>(null);
   const sortButtonRef = useRef<View>(null);
   const openSortMenu = () => {
     if (sortAnchor) { setSortAnchor(null); return; }
     sortButtonRef.current?.measureInWindow((x, y, width, height) => {
-      setSortAnchor({ top: y + height + 4, right: Math.max(8, Dimensions.get('window').width - (x + width)) });
+      setSortMenuHeight(null);
+      setSortAnchor({ top: y, bottom: y + height, right: x + width });
     });
+  };
+  const menuInset = 8;
+  const menuGap = 4;
+  const menuWidth = Math.min(168, Math.max(0, windowWidth - 2 * menuInset));
+  const menuMaxHeight = Math.max(0, windowHeight - 2 * menuInset);
+  const menuHeight = Math.min(menuMaxHeight, sortMenuHeight ?? sortOptions.length * 44 + 14);
+  const menuPosition = sortAnchor && {
+    width: menuWidth,
+    maxHeight: menuMaxHeight,
+    left: Math.max(menuInset, Math.min(sortAnchor.right - menuWidth, windowWidth - menuWidth - menuInset)),
+    top: Math.max(menuInset, sortAnchor.bottom + menuGap + menuHeight <= windowHeight - menuInset
+      ? sortAnchor.bottom + menuGap
+      : Math.min(sortAnchor.top - menuGap - menuHeight, windowHeight - menuInset - menuHeight)),
   };
   const [myPanel, setMyPanel] = useState<MyPanel | null>(null);
   useEffect(() => { if (screen !== 'mypage') setMyPanel(null); }, [screen]);
@@ -776,7 +793,6 @@ export function AppContent({
                     <Sparkles size={16} color={c.white} />
                     <Text style={s.buttonText}>선물 추천받기</Text>
                   </Pressable>
-                  <Text style={[s.small, s.greetingHint]}>질문 몇 개에 답하면 3개를 골라드려요</Text>
                 </View>
                 {upcomingEvents.length > 0 && (
                   <Pressable
@@ -1031,7 +1047,9 @@ export function AppContent({
                             <View style={s.chatCardBody}>
                               <Text numberOfLines={2} style={s.sectionTitle}>{g.name}</Text>
                               <Text style={s.chatCardPrice}>{won(g.price)}</Text>
-                              {!largeText && (
+                              {p.birthday_gift_history ? (
+                                <Text style={s.cardReason}>{reason}</Text>
+                              ) : !largeText && (
                                 <>
                                   <Text style={s.small}>{g.shippingIncluded ? '배송비 포함' : '상품값 기준'}</Text>
                                   <Text numberOfLines={2} style={s.cardReason}>{reason}</Text>
@@ -1109,7 +1127,7 @@ export function AppContent({
                       <ArrowUp size={22} color={input.trim() || attachments.length ? c.white : c.muted} />
                     </Pressable>
                   </View>
-                  {!surveyMode && !agentPanelOpen && <AgentModeStatus value={agentMode} onExpand={() => setAgentPanelOpen(true)} />}
+                  {!surveyMode && !agentPanelOpen && <AgentModeStatus value={agentMode} connected={agentConnected} onExpand={() => setAgentPanelOpen(true)} />}
                 </View>
               </>
             ) : screen === 'calendar' ? (
@@ -1186,7 +1204,7 @@ export function AppContent({
                     >
                       <CircleUser size={36} color={c.text} />
                       <View style={s.flex}>
-                        <Text style={s.sectionTitle}>{loggedIn ? (user?.email ?? '내 프로필') : '로그인하지 않았어요'}</Text>
+                        <Text style={s.sectionTitle}>{loggedIn ? '내 프로필' : '로그인하기'}</Text>
                         <Text style={s.small}>{loggedIn ? '계정 관리' : '로그인하면 다른 기기에서도 볼 수 있어요'}</Text>
                       </View>
                       <ChevronRight size={20} color={c.muted} />
@@ -1213,7 +1231,7 @@ export function AppContent({
                     <Text accessibilityRole="header" style={s.myGroup}>AI 추천 관리</Text>
                     <MenuRow Icon={MessageCircle} label="지난 대화" value={`${pastChats.length}개`} onPress={() => setMyPanel('chats')} />
                     <MenuRow Icon={Brain} label="AI가 기억한 정보" value={`받는 분 ${memory.data.persons.length}명`} onPress={() => setMyPanel('memory')} />
-                    <MenuRow Icon={ToggleLeft} label="내가 남긴 평가 반영" value={feedbackEnabled ? '켜짐' : '꺼짐'} onPress={() => setMyPanel('feedback')} />
+                    <MenuRow Icon={ToggleLeft} label="지난 피드백 반영" value={feedbackEnabled ? '켜짐' : '꺼짐'} onPress={() => setMyPanel('feedback')} />
                     <Text accessibilityRole="header" style={s.myGroup}>설정 및 지원</Text>
                     {/* A switch changes the setting in place: no extra page for a single on/off. */}
                     <View style={s.menuRow}>
@@ -1271,23 +1289,25 @@ export function AppContent({
           </>
         )}
       </KeyboardAvoidingView>
-      {/* Small floating menu right under the 정렬 button; the list stays where it is behind it. */}
+      {/* Keep the floating menu anchored to 정렬 without moving the results underneath. */}
       <Modal visible={!!sortAnchor && activeScreen === 'ranking'} transparent animationType="fade" onRequestClose={() => setSortAnchor(null)}>
         <Pressable accessibilityLabel="정렬 메뉴 닫기" onPress={() => setSortAnchor(null)} style={s.sortBackdrop}>
-          {sortAnchor && (
-            <View accessibilityRole="menu" style={[s.sortMenu, { top: sortAnchor.top, right: sortAnchor.right }]}>
-              {sortOptions.map(option => (
-                <Pressable
-                  key={option}
-                  accessibilityRole="menuitem"
-                  accessibilityState={{ selected: sort === option }}
-                  onPress={() => { setSort(option); setSortAnchor(null); }}
-                  style={({ pressed }) => [s.sortOption, pressed && s.sortOptionPressed]}
-                >
-                  <View style={s.sortCheck}>{sort === option && <Check size={18} color={c.primary} />}</View>
-                  <Text style={[s.sortOptionText, sort === option && s.bold]}>{option}</Text>
-                </Pressable>
-              ))}
+          {menuPosition && (
+            <View accessibilityRole="menu" style={[s.sortMenu, menuPosition]} onLayout={event => setSortMenuHeight(event.nativeEvent.layout.height)}>
+              <ScrollView style={sheetStyles.scroll} contentContainerStyle={s.sortMenuContent}>
+                {sortOptions.map(option => (
+                  <Pressable
+                    key={option}
+                    accessibilityRole="menuitem"
+                    accessibilityState={{ selected: sort === option }}
+                    onPress={() => { setSort(option); setSortAnchor(null); }}
+                    style={({ pressed }) => [s.sortOption, pressed && s.sortOptionPressed]}
+                  >
+                    <View style={s.sortCheck}>{sort === option && <Check size={18} color={c.primary} />}</View>
+                    <Text style={[s.sortOptionText, sort === option && s.bold]}>{option}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
             </View>
           )}
         </Pressable>
@@ -1298,10 +1318,10 @@ export function AppContent({
         animationType="slide"
         onRequestClose={() => setShowFilter(false)}
       >
-        <View style={s.overlay}>
-          <View style={s.sheet}>
+        <View style={[s.overlay, sheetStyles.overlay]}>
+          <SafeAreaView edges={['bottom', 'left', 'right']} style={[s.sheet, sheetStyles.sheet]}>
             <View style={s.row}><Text style={[s.title,s.flex]}>필터</Text><Pressable accessibilityRole="button" accessibilityLabel="필터 닫기" onPress={() => setShowFilter(false)} style={s.iconButton}><Text style={s.sectionTitle}>×</Text></Pressable></View>
-            <ScrollView style={s.filterScroll} contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={sheetStyles.scroll} contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
               {([
                 { title: '받는 분', key: 'recipient', options: rankingRecipientOptions },
                 { title: '선물 상황', key: 'occasion', options: rankingOccasionOptions },
@@ -1344,7 +1364,7 @@ export function AppContent({
                 }} />
               </View>
             </View>
-          </View>
+          </SafeAreaView>
         </View>
       </Modal>
     </SafeAreaView>
@@ -1442,7 +1462,7 @@ function usePassState() {
   const [chatPending, setChatPending] = useState(false);
   const [pendingText, setPendingText] = useState('');
   const [pendingNotes, setPendingNotes] = useState<string[]>([]);
-  const [agentMode, setAgentMode] = useState<ChatAgentMode>('a-router');
+  const [agentMode, setAgentMode] = useState<ChatAgentMode>(defaultChatAgentMode);
   const [chatError, setChatError] = useState(chatConfigurationError);
   const [cardFeedback, setCardFeedback] = useState<CardFeedback[]>([]);
   const cardFeedbackRef = useRef<CardFeedback[]>([]);
@@ -1540,10 +1560,11 @@ function usePassState() {
     }
   };
   useEffect(() => {
-    if (ready && restoredRecommendations === null && serverChat && recommendation?.key !== JSON.stringify(session) && !chatFlight.current.controller) void runChat('view', '');
-    // Hydrate server ranking once after restoration; successful turns already include it.
+    if (ready && restoredRecommendations === null && serverChat && !chatFlight.current.controller &&
+        (recommendation?.key !== JSON.stringify(session) || recommendation?.agentMode !== agentMode)) void runChat('view', '');
+    // Refresh server ranking after restoration or a mode change; successful turns already include it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, serverChat]);
+  }, [ready, serverChat, agentMode]);
   // Account: the in-memory list is stamped with the conversation id inside cloudRecords. Guest: the
   // device log is keyed by a per-chat session id. Neither path runs on every tap; see the scheduler.
   const saveFeedbackNow = useCallback(() => {
@@ -1992,7 +2013,6 @@ const s = StyleSheet.create({
   },
   eventBannerEmoji: { fontSize: 20 },
   eventBannerText: { fontFamily: f.medium, fontSize: 14, color: c.text },
-  greetingHint: { marginTop: 10, textAlign: 'center' },
   categoryGroup: { fontFamily: f.medium, fontSize: 14, color: c.muted, paddingHorizontal: 20, marginTop: 8, marginBottom: 8 },
   categoryGrid: {
     paddingHorizontal: 20,
@@ -2050,14 +2070,15 @@ const s = StyleSheet.create({
   sort: { minHeight: 44, flexDirection: 'row', gap: 4, alignItems: 'center' },
   sortBackdrop: { flex: 1 },
   sortMenu: {
-    position: 'absolute', minWidth: 168, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: c.border,
+    position: 'absolute', borderRadius: 14, borderWidth: 1, borderColor: c.border,
     backgroundColor: 'rgba(255,255,255,0.92)', overflow: 'hidden',
     ...(Platform.OS === 'web' ? { boxShadow: '0 8px 24px rgba(25,31,40,0.16)', backdropFilter: 'blur(12px)' } : { elevation: 8 }),
   },
+  sortMenuContent: { paddingVertical: 6 },
   sortOption: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 10, paddingRight: 18 },
   sortOptionPressed: { backgroundColor: c.tint },
   sortCheck: { width: 20, alignItems: 'center' },
-  sortOptionText: { fontFamily: f.regular, fontSize: 15, color: c.text },
+  sortOptionText: { flexShrink: 1, fontFamily: f.regular, fontSize: 15, color: c.text },
   rankingToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 10 },
   searchField: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 48, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: c.white },
   searchText: { minWidth: 0, minHeight: 44, color: c.text, fontFamily: f.regular, fontSize: 14 },
@@ -2282,18 +2303,14 @@ const s = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: '#00000055',
-    justifyContent: 'flex-end',
   },
   sheet: {
-    maxHeight: '90%',
     backgroundColor: c.white,
     padding: 24,
-    paddingBottom: 40,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     gap: 16,
   },
   filterChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filterGroup: { gap: 8 },
-  filterScroll: { flexGrow: 0, minHeight: 0 },
 });

@@ -11,7 +11,7 @@ import type { Conditions } from './domain';
 const SOURCE: Record<string, string> = { stated_by_giver: '말씀하신 내용', self_stated: '받는 분이 말한 내용', observed_outcome: '지난 선물 반응', inferred: '추정' };
 const won = (n: number) => n % 10000 === 0 ? `${n / 10000}만 원` : `${n.toLocaleString('ko-KR')}원`;
 
-type RankedItem = { category: string; memory_source?: string; recently_given?: boolean };
+type RankedItem = { category: string; memory_source?: string; recently_given?: boolean; birthday_gift_history?: boolean; over_budget?: boolean };
 
 export function memoryNotes(data: Personalization, conditions: Conditions, items?: RankedItem[]) {
   const person = conditions.recipients.length === 1 ? personNamed(data, conditions.recipients[0]) : undefined;
@@ -117,7 +117,10 @@ export function ChoiceSummary({ conditions, notes, items }: { conditions: Condit
   ].filter(Boolean).join(' · ');
   const kept = [...conditions.excluded_ingredients.map(v => `${v} 제외`), ...conditions.excluded_categories.map(v => `${conditionLabel(v)} 제외`)];
   const method = [
-    `조건에 맞는 상품을 비교해 ${items.length}개를 골랐어요.`,
+    items.some(item => item.over_budget)
+      ? '예산에 맞는 상품과 예산을 초과하는 작년 선물을 구분해 보여드려요.'
+      : `조건에 맞는 상품을 비교해 ${items.length}개를 골랐어요.`,
+    items.some(item => item.birthday_gift_history && !item.over_budget) && '작년 선물 기록을 반영했어요.',
     items.some(item => item.memory_source) && '기억한 취향을 순위에 반영했어요.',
     items.some(item => item.recently_given) && '최근 1년 안에 드린 선물 이력도 반영했어요.',
   ].filter(Boolean).join(' ');

@@ -1,4 +1,5 @@
 import { CATEGORY_NAMES, recipientCategories } from '../../lib/catalog.mjs';
+import { birthdayGiftHistoryReason } from '../../lib/birthday-gift-history.mjs';
 import { isGiftSet } from '../../lib/ranking.mjs';
 import type { Conditions } from './domain';
 
@@ -9,6 +10,7 @@ export type ReasonItem = {
   rating_count?: number; popularity?: number;
   name?: string; name_en?: string; gift_set?: boolean; feedback_score?: number;
   memory_source?: string; recently_given?: boolean; over_band?: boolean;
+  birthday_gift_history?: boolean; over_budget?: boolean;
 };
 // Where a remembered taste came from, so the giver can tell a stated taste from a learned one.
 const MEMORY_SOURCE: Record<string, string> = { stated_by_giver: '말씀하신 취향', self_stated: '받는 분이 말한 취향', observed_outcome: '지난 선물 반응', inferred: '추정한 취향' };
@@ -18,6 +20,9 @@ const money = (amount: number) => amount % 10000 === 0 ? `${amount / 10000}만 �
 // One short line built only from facts the engine already used. It says which conditions the item
 // satisfies; it does not claim why it outranks other items (ties are broken by popularity and price).
 export function cardReason(item: ReasonItem, conditions: Conditions): string {
+  if (item.birthday_gift_history) {
+    return item.over_budget ? `${birthdayGiftHistoryReason} 예산 초과 참고 후보예요.` : birthdayGiftHistoryReason;
+  }
   const category = item.category ? names[item.category] ?? item.category : '';
   const picks: (string | null)[] = [
     item.recently_given ? '최근 1년 안에 드린 선물' : null,

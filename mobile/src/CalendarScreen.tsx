@@ -5,7 +5,8 @@ import { CalendarDays, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2, X } fr
 import { Chip } from './components';
 import { calendarEventKinds, type CalendarEvent, type CalendarEventKind } from './domain';
 import { daysUntil, isValidMonthDay, nextOccurrence, sortByUpcoming } from './services/calendarDates';
-import { colors as c, fonts as f } from './theme';
+import { colors as c, fonts as f, mobileWebMaxWidth } from './theme';
+import { sheetStyles } from './sheetStyles';
 
 export const eventKindMeta = {
   birthday: { label: '생일', emoji: '🎂' },
@@ -226,12 +227,23 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
             {sorted.map(event => {
               const next = nextOccurrence(event.date, today);
               return (
-                <Pressable key={event.id} accessibilityRole="button" onPress={() => { selectDate(next); scrollRef.current?.scrollTo({ y: 0, animated: true }); }} style={s.agendaRow}>
-                  <Text style={s.agendaDate}>{next.getMonth() + 1}.{pad(next.getDate())}</Text>
-                  <Text style={[s.eventName, s.flex]}>{event.title}</Text>
-                  <Text style={s.dday}>{ddayLabel(daysUntil(event.date, today))}</Text>
-                  <ChevronRight size={15} color={c.muted} />
-                </Pressable>
+                <View key={event.id} style={s.agendaItem}>
+                  <Pressable accessibilityRole="button" onPress={() => { selectDate(next); scrollRef.current?.scrollTo({ y: 0, animated: true }); }} style={s.agendaRow}>
+                    <Text style={s.agendaDate}>{next.getMonth() + 1}.{pad(next.getDate())}</Text>
+                    <Text style={[s.eventName, s.flex]}>{event.title}</Text>
+                    <Text style={s.dday}>{ddayLabel(daysUntil(event.date, today))}</Text>
+                    <ChevronRight size={15} color={c.muted} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`다가오는 일정 ${event.title} 선물 추천받기`}
+                    onPress={() => onRecommend(event)}
+                    style={({ pressed }) => [s.recommend, pressed && s.recommendPressed]}
+                  >
+                    <Sparkles size={16} color={c.primary} />
+                    <Text style={s.actionLabel}>이 기념일의 선물 추천받기</Text>
+                  </Pressable>
+                </View>
               );
             })}
           </View>
@@ -241,7 +253,7 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
       <Modal visible={showForm} transparent animationType="fade" onRequestClose={() => setShowForm(false)}>
         <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View accessibilityViewIsModal style={s.sheet}>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.form}>
+            <ScrollView style={sheetStyles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.form}>
               <View style={s.heading}>
                 <Text accessibilityRole="header" style={[s.sectionTitle, s.flex]}>일정 추가</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel="일정 추가 닫기" style={s.iconButton} onPress={() => setShowForm(false)}>
@@ -316,11 +328,12 @@ const s = StyleSheet.create({
   recommendPressed: { backgroundColor: c.tint },
   eventName: { color: c.text, fontFamily: f.bold, fontSize: 14, lineHeight: 22 },
   agenda: { backgroundColor: c.white, borderRadius: 16, borderColor: c.border, borderWidth: 1, overflow: 'hidden' },
-  agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
+  agendaItem: { paddingHorizontal: 12, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
+  agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8 },
   agendaDate: { minWidth: 38, color: c.muted, fontFamily: f.medium, fontSize: 13 },
   dday: { color: c.primary, backgroundColor: c.tint, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontFamily: f.bold, fontSize: 12 },
   overlay: { flex: 1, backgroundColor: '#00000055', justifyContent: 'center', alignItems: 'center', padding: 16 },
-  sheet: { backgroundColor: c.white, maxWidth: 448, width: '100%', maxHeight: '95%', borderRadius: 22, overflow: 'hidden' },
+  sheet: { backgroundColor: c.white, maxWidth: mobileWebMaxWidth - 32, width: '100%', maxHeight: '95%', borderRadius: 22, overflow: 'hidden' },
   form: { padding: 18, gap: 10 },
   formRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   label: { color: c.text, fontFamily: f.bold, fontSize: 14 },

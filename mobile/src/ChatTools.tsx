@@ -5,6 +5,7 @@ import { Mic, Square, X, Gift, ChevronDown, ChevronUp, Plus, Pencil } from 'luci
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent, type ExpoSpeechRecognitionErrorCode } from 'expo-speech-recognition';
 import { colors as c, fonts as f } from './theme';
+import { sheetStyles } from './sheetStyles';
 import { Chip } from './components';
 import { createVoiceSession } from './voiceSession.mjs';
 import { giftOccasions } from '../../lib/single-gift.mjs';
@@ -220,6 +221,7 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
     ['예산', conditions.budget.amount_krw ? `${(conditions.budget.amount_krw / 10000).toLocaleString('ko-KR')}만 원` : ''],
     ['알레르기', conditions.excluded_ingredients.join(' · ')],
     ['좋아하는 것', conditions.preferences.map(toLabel).join(' · ')],
+    ['제외', conditions.excluded_categories.map(toLabel).join(' · ')],
     ['배송비', conditions.budget.shipping_included === null ? '' : conditions.budget.shipping_included ? '예산에 포함' : '따로'],
   ].filter(([, value]) => value);
   return <>
@@ -236,12 +238,12 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
       </View>}
     </View> : <Pressable accessibilityRole="button" accessibilityLabel="음성 입력" onPress={openVoice} style={s.micButton}><Mic size={22} color={c.primary}/></Pressable>}
     <Modal visible={panel !== null} transparent animationType="slide" onRequestClose={close}>
-      <View style={s.overlay}>
-        <SafeAreaView edges={['bottom']} style={s.sheet}>
+      <View style={[s.overlay, sheetStyles.overlay]}>
+        <SafeAreaView edges={['bottom', 'left', 'right']} style={[s.sheet, sheetStyles.sheet]}>
           <View style={s.header}><Text style={s.title}>{panel === 'voice' ? '말로 입력하기' : '선물 조건 고르기'}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={s.close}><X size={22} color={c.text}/></Pressable>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
+          <ScrollView style={sheetStyles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
             {panel === 'voice' ? <>
               <Text style={s.note}>{onDeviceOnly
                 ? '음성을 외부 서버로 보내지 않도록 기기 안에서만 한국어 말을 글자로 바꿔요. 결과는 바로 보내지 않고, 확인·수정한 뒤 입력창에 넣어요.'
@@ -299,10 +301,14 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
                   <TypeIn label="브랜드" onAdd={v => edit({ brand: v })}/>
                 </>}
               </>}
-              {(error || saveFailed) && <Text accessibilityRole="alert" style={s.error}>{error || requestError || '조건을 바꾸지 못했어요. 다시 눌러주세요.'}</Text>}
-              <Pressable accessibilityRole="button" disabled={pending} onPress={() => void apply()} style={[s.primary, pending && { opacity: 0.4 }]}><Text style={s.white}>{pending ? '선물을 찾고 있어요…' : '이 조건으로 찾기'}</Text></Pressable>
             </>}
           </ScrollView>
+          {panel === 'conditions' && <View style={s.footer}>
+            {(error || saveFailed) && <Text accessibilityRole="alert" style={s.error}>{error || requestError || '조건을 바꾸지 못했어요. 다시 눌러주세요.'}</Text>}
+            <Pressable accessibilityRole="button" disabled={pending} onPress={() => void apply()} style={[s.primary, pending && { opacity: 0.4 }]}>
+              <Text style={s.white}>{pending ? '선물을 찾고 있어요…' : '이 조건으로 찾기'}</Text>
+            </Pressable>
+          </View>}
         </SafeAreaView>
       </View>
     </Modal>
@@ -327,8 +333,11 @@ const s = StyleSheet.create({
   addButton: { minHeight: 44, paddingHorizontal: 16, borderRadius: 10, backgroundColor: c.primary, justifyContent: 'center' }, addText: { color: c.white, fontFamily: f.medium, fontSize: 15 },
   micButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, tool: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 12, backgroundColor: c.tint, borderRadius: 12 },
-  toolText: { color: c.primary, fontFamily: f.medium, fontSize: 13 }, overlay: { flex: 1, backgroundColor: '#00000066', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: c.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '90%', paddingHorizontal: 20 },
+  toolText: { color: c.primary, fontFamily: f.medium, fontSize: 13 }, overlay: { flex: 1, backgroundColor: '#00000066' },
+  sheet: {
+    backgroundColor: c.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20,
+  },
+  footer: { gap: 8, paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 16 }, close: { padding: 12 },
   title: { fontFamily: f.bold, fontSize: 18, color: c.text }, content: { gap: 14, paddingBottom: 20 }, note: { fontFamily: f.regular, fontSize: 13, lineHeight: 21, color: c.muted },
   voice: { alignItems: 'center', gap: 16, paddingVertical: 24 }, live: { fontFamily: f.medium, fontSize: 16, lineHeight: 24, color: c.text, textAlign: 'center' }, transcript: { borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 16, minHeight: 100, fontFamily: f.regular, color: c.text },

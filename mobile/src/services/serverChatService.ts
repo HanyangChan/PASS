@@ -4,7 +4,8 @@ import type { createLocalChatService } from './chatService';
 import type { ChatAgentMode } from '../chatAgentModes';
 import type { FeedbackSignal } from '../chatHistory.ts';
 import type { MemoryContext } from './personalization.ts';
-export type ServerChatAgentMode = ChatAgentMode;
+// The recording route can still replay the original A mode.
+export type ServerChatAgentMode = ChatAgentMode | 'a-router';
 type View = ReturnType<ReturnType<typeof createLocalChatService>['view']>;
 type Auth = { getSession(): Promise<{ data: { session: { access_token: string; user: { id: string } } | null }; error: unknown }> };
 export function resolveChatUrl(value?: string) {

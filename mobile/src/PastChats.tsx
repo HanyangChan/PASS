@@ -42,9 +42,9 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
     <View style={st.wrap}>
       {show !== 'chats' && <View style={st.feedbackPanel}>
         <View style={st.feedbackHeader}>
-          <Text style={[st.title, st.feedbackTitle]}>내가 남긴 평가 반영</Text>
+          <Text style={[st.title, st.feedbackTitle]}>지난 피드백 반영</Text>
           <Switch
-            accessibilityLabel="내가 남긴 평가 반영"
+            accessibilityLabel="지난 피드백 반영"
             value={feedbackEnabled}
             disabled={feedbackToggleDisabled}
             onValueChange={onFeedbackChange}

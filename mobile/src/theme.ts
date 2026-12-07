@@ -1,5 +1,7 @@
 // Toss-style: white surfaces on a light grey canvas, one blue for action and selection. No red.
 // Contrast on white: text 15:1, muted 5.9:1, primary 5.4:1, warning 4.6:1; white on primary 5.4:1.
+export const mobileWebMaxWidth = 480;
+
 export const colors = {
   background: '#F2F4F6',
   text: '#191F28',

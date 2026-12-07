@@ -6,23 +6,24 @@ import { chatAgentModes, type ChatAgentMode } from './chatAgentModes';
 import { colors as c, fonts as f } from './theme';
 
 type Props = { value: ChatAgentMode; onChange: (value: ChatAgentMode) => void; disabled: boolean; connected: boolean };
-// Three plain buttons instead of a slider: one tap, no dragging.
 export function AgentModeControl({ value, onChange, disabled, connected }: Props) {
+  const unavailable = disabled || !connected;
   return (
     <View style={[s.panel, disabled && s.disabled]}>
       <Text style={s.heading}>추천 방식</Text>
       <View style={s.row}>
         {chatAgentModes.map(item => {
-          const selected = value === item.agent;
+          const selected = connected && value === item.agent;
           return (
-            <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.title}: ${item.description}`} accessibilityState={{ selected, disabled }} disabled={disabled} onPress={() => onChange(item.agent)} style={[s.option, selected && s.selected]}>
+            <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.title}: ${item.description}`} accessibilityState={{ selected, disabled: unavailable }} disabled={unavailable} onPress={() => onChange(item.agent)} style={[s.option, selected && s.selected]}>
               <Text style={[s.title, selected && s.selectedText]}>{item.title}</Text>
             </Pressable>
           );
         })}
       </View>
-      <Text accessibilityLiveRegion="polite" style={s.hint}>{chatAgentModes.find(item => item.agent === value)?.description}</Text>
-      {!connected && <Text style={s.hint}>‘꼼꼼하게’와 ‘한 번 더 확인’은 로그인하면 쓸 수 있어요.</Text>}
+      <Text accessibilityLiveRegion="polite" style={s.hint}>{connected
+        ? chatAgentModes.find(item => item.agent === value)?.description
+        : '로그인하면 추천 방식을 선택할 수 있어요.'}</Text>
     </View>
   );
 }
@@ -35,11 +36,11 @@ export function AgentModeToggle({ expanded, onToggle }: { expanded: boolean; onT
   );
 }
 
-export function AgentModeStatus({ value, onExpand }: { value: ChatAgentMode; onExpand: () => void }) {
+export function AgentModeStatus({ value, connected, onExpand }: { value: ChatAgentMode; connected: boolean; onExpand: () => void }) {
   const mode = chatAgentModes.find(item => item.agent === value) ?? chatAgentModes[0];
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`추천 방식 ${mode.title}, 바꾸기`} onPress={onExpand} style={s.status}>
-      <Text style={s.statusText}>추천 방식 <Text style={s.statusMode}>{mode.title}</Text></Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={connected ? `추천 방식 ${mode.title}, 바꾸기` : '추천 방식 보기'} onPress={onExpand} style={s.status}>
+      <Text style={s.statusText}>추천 방식{connected ? <Text style={s.statusMode}> {mode.title}</Text> : ' 보기'}</Text>
     </Pressable>
   );
 }
