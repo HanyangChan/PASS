@@ -24,6 +24,17 @@ test('all catalog icon types survive restore, not just fruit and gift', async ()
   assert.deepEqual(restored.failed, []);
 });
 
+test('recent gifts survive restore when optional image addresses are unusable', async () => {
+  const localPhoto = { ...gift('naver_123'), image: 'http://localhost:8772/catalog-images/naver_123.webp' };
+  const legacyPhoto = { ...gift('legacy'), image: null };
+  const securePhoto = { ...gift('secure'), image: 'https://example.test/gift.webp' };
+  const data = JSON.stringify([localPhoto, legacyPhoto, securePhoto, { id: 'incomplete' }]);
+  const repo = createGiftRepository({ getItem: async key => key === recentKey ? data : null, multiSet: async () => {} });
+
+  const { recent } = await repo.load();
+  assert.deepEqual(recent, [gift('naver_123'), gift('legacy'), securePhoto]);
+});
+
 test('one corrupt collection does not block restoring the other', async () => {
   const repo = createGiftRepository({ getItem: async key => key === savedKey ? '{broken' : JSON.stringify([gift('recent')]), multiSet: async () => {} });
   const restored = await repo.load();

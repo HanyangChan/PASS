@@ -176,11 +176,13 @@ export function AppContent({
   detailPage = false,
   resultPage = false,
   surveyMode,
+  initialMyPanel = null,
 }: {
   activeScreen?: Screen;
   detailPage?: boolean;
   resultPage?: boolean;
   surveyMode?: ServerChatAgentMode;
+  initialMyPanel?: MyPanel | null;
 }) {
   const state = useContext(PassContext);
   const largeText = useLargeText();
@@ -191,11 +193,10 @@ export function AppContent({
     chatTabsHidden,
     setChatTabsHidden,
     detail: selectedDetail,
-    setDetail: setSelectedDetail,
+    recordGiftView,
     saved,
     setSaved,
     recent,
-    setRecent,
     events,
     setEvents,
     eventsReady,
@@ -323,12 +324,6 @@ export function AppContent({
   };
   const close = (fallback: '/' | '/chat') =>
     router.canGoBack() ? router.back() : router.replace(fallback);
-  const setDetail = (gift: Gift | null) => {
-    if (gift) {
-      setSelectedDetail(gift);
-      router.push('/gift');
-    } else close('/');
-  };
   const setResultsOpen = (open: boolean) => {
     if (open && conditionComparisonEnabled) router.push('/results');
     else if (open) return;
@@ -359,9 +354,8 @@ export function AppContent({
     setAllRecent(false);
   };
   const open = (g: Gift) => {
-    setDetail(g);
-    setHeroFailed(false);
-    setRecent((old) => [g, ...old.filter((p) => p.id !== g.id)].slice(0, 20));
+    recordGiftView(g);
+    router.push('/gift');
   };
   const liked = (g: Gift) => saved.some((p) => p.id === g.id);
   const save = (g: Gift) =>
@@ -508,7 +502,7 @@ export function AppContent({
       ? sortAnchor.bottom + menuGap
       : Math.min(sortAnchor.top - menuGap - menuHeight, windowHeight - menuInset - menuHeight)),
   };
-  const [myPanel, setMyPanel] = useState<MyPanel | null>(null);
+  const [myPanel, setMyPanel] = useState<MyPanel | null>(initialMyPanel);
   useEffect(() => { if (screen !== 'mypage') setMyPanel(null); }, [screen]);
   const textSize = useTextSize();
   const rankingTitle = [recipient, occasion].filter(v => v !== '전체').join(' · ') + (recipient === '전체' && occasion === '전체' ? '인기 선물' : ' 선물');
@@ -592,7 +586,7 @@ export function AppContent({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="상세 닫기"
-                    onPress={() => setDetail(null)}
+                    onPress={() => close('/')}
                     style={s.circle}
                   >
                     <ArrowLeft size={18} color={c.text} />
@@ -844,10 +838,7 @@ export function AppContent({
                 <View style={s.homeSection}>
                   <SectionHeader
                     title="최근 본 선물"
-                    onMore={() => {
-                      navigate('mypage');
-                      setMyPanel('recent');
-                    }}
+                    onMore={() => router.push({ pathname: '/mypage', params: { panel: 'recent' } })}
                   />
                   {recent.length ? (
                     tiles(recent.slice(0, 5))
@@ -1472,6 +1463,11 @@ function usePassState() {
     setAgentMode(next);
     setChatError('');
   }, []);
+  const recordGiftView = (gift: Gift) => {
+    setDetail(gift);
+    setHeroFailed(false);
+    setRecent(previous => [gift, ...previous.filter(item => item.id !== gift.id)].slice(0, 20));
+  };
   useEffect(() => () => { chatFlight.current.revision++; chatFlight.current.controller?.abort(); }, []);
   const runChat = async (operation: 'turn' | 'conditions' | 'view', text: string, patch?: Parameters<typeof chatService.updateConditions>[1], clearIssues = true, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, requestMode: ServerChatAgentMode = agentMode) => {
     if (!ready || chatFlight.current.controller) return false;
@@ -1752,11 +1748,10 @@ function usePassState() {
     chatTabsHidden,
     setChatTabsHidden,
     detail,
-    setDetail,
+    recordGiftView,
     saved,
     setSaved,
     recent,
-    setRecent,
     events,
     setEvents,
     eventsReady,
