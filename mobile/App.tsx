@@ -91,6 +91,7 @@ import { cardReason } from './src/cardReason';
 import { feedbackContext, productFeedbackKey } from '../lib/feedback.mjs';
 import { PastChats } from './src/PastChats';
 import { PersonalizationPanel } from './src/PersonalizationPanel';
+import { RecentGiftList } from './src/RecentGiftList';
 import { createFeedbackScheduler, stampConversation, toggleFeedback, type CardFeedback } from './src/cardFeedback';
 import { createLocalChatService } from './src/services/chatService';
 import { createCloudRecords } from './src/services/cloudRecords';
@@ -197,6 +198,7 @@ export function AppContent({
     saved,
     setSaved,
     recent,
+    removeRecentGifts,
     events,
     setEvents,
     eventsReady,
@@ -1151,7 +1153,11 @@ export function AppContent({
                     </View>
                     <View style={s.accountSection}>
                       {myPanel === 'saved' || myPanel === 'recent' ? (
-                        (myPanel === 'saved' ? saved : recent).length ? cards(myPanel === 'saved' ? saved : recent) : (
+                        (myPanel === 'saved' ? saved : recent).length ? (
+                          myPanel === 'recent'
+                            ? <RecentGiftList gifts={recent} isSaved={liked} onSave={save} onOpen={open} onRemove={removeRecentGifts} />
+                            : cards(saved)
+                        ) : (
                           <View style={s.myEmpty}>
                             <Text style={s.empty}>{myPanel === 'saved' ? '찜한 선물이 없어요. 마음에 드는 선물의 하트를 눌러보세요.' : '아직 살펴본 선물이 없어요.'}</Text>
                             <Button soft label="인기 선물 보기" onPress={() => navigate('ranking')} />
@@ -1752,6 +1758,7 @@ function usePassState() {
     saved,
     setSaved,
     recent,
+    removeRecentGifts: (ids: string[]) => setRecent(previous => previous.filter(gift => !ids.includes(gift.id))),
     events,
     setEvents,
     eventsReady,

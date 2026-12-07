@@ -63,6 +63,17 @@ test('cloud gifts round trip preserves order, removal and unseen records on othe
   assert.deepEqual(new Set(restored.saved.map(g => g.id)), new Set(['b', 'other-device']));
 });
 
+test('removing selected recent gifts preserves the remaining order and the same saved gifts', async () => {
+  const f = fixture(), repo = f.repo();
+  await repo.load(empty());
+  const saved = [gift('a')];
+  await repo.saveGifts({ saved, recent: ['a', 'b', 'c', 'd'].map(gift) });
+  await repo.saveGifts({ saved, recent: ['b', 'd'].map(gift) });
+  const restored = await f.repo().load(empty());
+  assert.deepEqual(restored.recent.map(gift => gift.id), ['b', 'd']);
+  assert.deepEqual(restored.saved.map(gift => gift.id), ['a']);
+});
+
 test('failed saves capture snapshots and can retry without duplicate records', async () => {
   const f = fixture(), repo = f.repo(); await repo.load(empty());
   f.fail('gift_records:upsert');
