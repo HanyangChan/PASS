@@ -21,10 +21,31 @@ export function isFishProduct(product) {
   return ['food', 'snack'].includes(product.category) && fishName.test(normalizeName(`${product.name ?? ''} ${product.name_en ?? ''}`));
 }
 
+export function beverageTypes(product) {
+  if (product.category !== 'coffee_tea') return [];
+  const title = `${product.name ?? ''} ${product.name_en ?? ''}`;
+  const coffee = /coffee|espresso|cappuccino|커피|에스프레소|카푸치노|원두/i.test(title);
+  const tea = /\btea\b|matcha|oolong|sencha|rooibos|홍차|녹차|우롱|말차|보이차|허브차|전통차|차\s*(?:선물|세트)/i.test(title) ||
+    (!coffee && /티백/.test(title));
+  return [...(tea ? ['type:tea'] : []), ...(coffee ? ['type:coffee'] : [])];
+}
+
+const beverageTargets = { 차: 'type:tea', 커피: 'type:coffee' };
+export function conflictingItemPreferences(value, preferences) {
+  const name = itemExclusionTerm(value);
+  const subtype = Object.hasOwn(beverageTargets, name) ? beverageTargets[name] : value === FISH_EXCLUSION ? 'type:fish' : null;
+  if (!subtype) return [];
+  const removed = [subtype];
+  if (Object.values(beverageTargets).includes(subtype) && preferences.includes(subtype) &&
+      !Object.values(beverageTargets).some(type => type !== subtype && preferences.includes(type))) removed.push('category:coffee_tea');
+  return removed;
+}
+
 export function itemExclusionTerm(value) {
   if (typeof value !== 'string' || !value.startsWith(itemPrefix)) return null;
   const term = value.slice(itemPrefix.length);
-  return term.length >= 2 && term.length <= 64 && term === normalizeName(term) ? term : null;
+  const validLength = term.length >= 2 || /^[가-힣]$/.test(term);
+  return validLength && term.length <= 64 && term === normalizeName(term) ? term : null;
 }
 
 export function itemExclusionPreference(name) {
@@ -33,8 +54,10 @@ export function itemExclusionPreference(name) {
 
 function matchesItem(product, term) {
   if (/^(?:생선(?:류)?|어류)$/.test(term)) return isFishProduct(product);
+  if (Object.hasOwn(beverageTargets, term)) return beverageTypes(product).includes(beverageTargets[term]);
   return [product.name, product.name_en].some(name => {
     const title = normalizeName(name ?? '');
+    if (term.length === 1) return title.split(' ').includes(term);
     return /[가-힣]/.test(term)
       ? title.replaceAll(' ', '').includes(term.replaceAll(' ', ''))
       : ` ${title} `.includes(` ${term} `);
@@ -65,6 +88,8 @@ const targets = [
   { words: '화장품(?:\\s*(?:전체))?', label: '뷰티', categories: ['beauty'] },
   { words: lotionWords, label: '로션', preference: LOTION_EXCLUSION },
   { words: FISH_WORDS, label: '생선', preference: FISH_EXCLUSION },
+  { words: '차|티백', label: '차', preference: itemPrefix + '차', preciseBeverage: true },
+  { words: '커피|원두', label: '커피', preference: itemPrefix + '커피', preciseBeverage: true },
 ].map(target => ({ ...target, match: new RegExp(`^(?:${target.words})$`) }));
 const names = targets.map(target => target.words).join('|');
 const word = `(?:${names})`;
@@ -93,7 +118,7 @@ const lotionCancellation = new RegExp(`(?<![가-힣])${lotionWords}\\s*${particl
 const reserved = new Set([
   ...ALLERGEN_NAMES, ...Object.values(CATEGORY_NAMES), '견과', '음식', '과일', '과자', '과자류', '간식', '와인', '차', '커피', '술', '꽃', '음료',
   '향수', '향', '향 제품', '꽃가루', '배송비', '배송료', '택배비', '단 것', '단 거', '단 건',
-].map(normalizeName));
+].map(name => normalizeName(name).replaceAll(' ', '')));
 const vague = /^(?:이거|그거|저거|이 상품|그 상품|저 상품|이 제품|그 제품|추천 상품|상품|제품|선물)$/;
 
 function exclusionText(text, state) {
@@ -120,7 +145,7 @@ export function unsupportedModelItemExclusion(state, patch, userText, products) 
     if (!term || state.preferences.includes(value)) return false;
     const compactTerm = term.replaceAll(' ', '');
     const named = term === '생선' ? new RegExp(FISH_WORDS).test(evidence) : evidence.replaceAll(' ', '').includes(compactTerm);
-    const target = resolveTarget(term, state, products);
+    const target = resolveTarget(term, state, products, true);
     return !named || !target || target.reserved;
   }) ?? null;
 }
@@ -132,11 +157,12 @@ export function retainProductExclusions(state, patch, text) {
   return kept.length ? { ...patch, preferences: [...patch.preferences, ...kept] } : patch;
 }
 
-function resolveTarget(name, state, products) {
+function resolveTarget(name, state, products, preciseBeverage = false) {
   const fixed = targets.find(target => target.match.test(name));
+  if (fixed?.preciseBeverage && !preciseBeverage) return { reserved: true };
   if (fixed) return fixed;
   const item = normalizeName(name);
-  if (reserved.has(item) || /^먹는\s*(?:것|거|건|걸)$/.test(item) ||
+  if (reserved.has(item.replaceAll(' ', '')) || /^먹는\s*(?:것|거|건|걸)$/.test(item) ||
       ALLERGEN_NAMES.some(allergen => item.startsWith(`${allergen} `) && /들어|함유|성분|포함/.test(item))) {
     return { reserved: true };
   }
@@ -149,7 +175,7 @@ function resolveTarget(name, state, products) {
 }
 
 // Whole exclusion commands run without asking the model to infer a product category.
-export function explicitProductExclusions(text, state, products, generalTaste = false) {
+export function explicitProductExclusions(text, state, products, generalTaste = false, preciseBeverage = false) {
   const edits = new Map();
   let rest = exclusionText(text, state);
   while (rest) {
@@ -157,9 +183,9 @@ export function explicitProductExclusions(text, state, products, generalTaste = 
     const match = fixed ?? (products && catalogExclusion(rest, generalTaste));
     if (!match) return null;
     const name = match[1].trim();
-    const exact = resolveTarget(name, state, products ?? []);
+    const exact = resolveTarget(name, state, products ?? [], preciseBeverage);
     const matched = exact ? [exact] : (fixed ? name.split(separator) : name.split(/\s*(?:,|그리고)\s*|\s+(?:및|또는)\s+|(?:이랑|랑|이나|하고)\s+/))
-      .map(part => resolveTarget(part, state, products ?? []));
+      .map(part => resolveTarget(part, state, products ?? [], preciseBeverage));
     if (matched.some(target => target?.reserved)) return null;
     // An unclear taste should go through conversation understanding, not return a false
     // product-not-found message or publish a guessed exclusion.
@@ -192,7 +218,7 @@ export function explicitProductExclusions(text, state, products, generalTaste = 
       if (excluded) preferences.add(target.preference);
       else preferences.delete(target.preference);
     }
-    if (excluded && target.preference === FISH_EXCLUSION) preferences.delete('type:fish');
+    if (excluded) for (const tag of conflictingItemPreferences(target.preference, [...preferences])) preferences.delete(tag);
   }
   const itemCount = [...preferences].filter(itemExclusionTerm).length;
   if (itemCount > 12 || preferences.size - itemCount > 12) return { patch: {}, message: '제외 조건을 더 추가하려면 선물 조건에서 기존 항목을 먼저 정리해주세요.' };

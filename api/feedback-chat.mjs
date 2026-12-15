@@ -12,6 +12,31 @@ const statedTaste = new RegExp(`(?:${DISLIKES}|${LIKES})(?=$|[\\s,.!?])`);
 const statedExclusion = new RegExp(`${EXCLUDE_REQUEST}(?=$|[\\s,.!?])`);
 const maxShown = 75;
 
+const timeNow = '(?:이젠|요샌|앞으론|(?:요즘|이제|지금|최근|앞으로)(?:엔|에는|은|는|부터)?)';
+const historicalLike = new RegExp(`^(?:예전|이전|전|옛날|한때|원래)(?:엔|에는|은|는|에)?\\s+(.+?)\\s*(?:좋아(?:했|하셨|하곤\\s*했)|선호(?:했|하셨)|즐겨\\s*(?:먹었|드셨|마셨))(?:었)?(?:는데|지만|으나)[,\\s]*${timeNow}\\s*(.+)$`);
+const noLonger = new RegExp(`^(?:(?:더\\s*이상|더는|별로)\\s*)?(?:아니(?:야|에요|예요|라고|래요?)?|${DISLIKES}|${EXCLUDE_REQUEST})[.!?。\\s]*$`);
+const startsWithNow = new RegExp(`^${timeNow}\\s+`);
+const changesAfterTarget = new RegExp(`^(.+?)\\s+${timeNow}\\s+(.+)$`);
+
+// Translate a clear before/after statement into its present instruction. Scope-less
+// “아니야” then inherits the named target, never the old positive preference.
+export function currentTasteStatement(text) {
+  if (typeof text !== 'string' || text.length > 1200) return null;
+  const trimmed = text.trim();
+  const historical = historicalLike.exec(trimmed);
+  if (historical) {
+    const [, target, present] = historical;
+    const item = target.trim().replace(/\s+(?:먹는|마시는|쓰는|받는)\s*(?:것|거|건|걸)(?:을|를)?$/, '');
+    if (noLonger.test(present)) return `${item} 싫어해`;
+    if (statedTaste.test(present) || statedExclusion.test(present)) return present.trim();
+    return null;
+  }
+  const present = trimmed.replace(startsWithNow, '');
+  if (present !== trimmed && (statedTaste.test(present) || statedExclusion.test(present))) return present;
+  const changed = changesAfterTarget.exec(trimmed);
+  return changed && noLonger.test(changed[2]) ? `${changed[1].trim()} 싫어해` : null;
+}
+
 // Use the shared parser only when it accounts for the full request. In particular, a named
 // exclusion that happens to occur next to food must never become a whole-category exclusion.
 export function feedbackConditionEdit(text, state, pendingQuestion, includePreferences) {

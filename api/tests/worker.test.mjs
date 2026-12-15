@@ -126,9 +126,49 @@ test('B and C apply fish exclusions to gulbi and distinguish explicit likes from
     const combinedTaste = await send('생선도 좋아해', likedTea.session);
     assert.deepEqual(combinedTaste.view.result.items.map(item => item.id).sort(), ['gulbi', 'salmon', 'tea']);
     const dislikedTea = await send('차는 좋아하지 않아요', likedTea.session);
-    assert.deepEqual(dislikedTea.session.state.excluded_categories, ['coffee_tea']);
+    assert.deepEqual(dislikedTea.session.state.excluded_categories, agentMode === 'full-chat' ? ['coffee_tea'] : []);
+    if (agentMode === 'full-chat-feedback-2') assert.ok(dislikedTea.session.state.preferences.includes('avoid_item:차'));
     assert.ok(dislikedTea.view.result.items.every(item => item.id !== 'tea'));
   }
+});
+
+test('Feedback Agent applies present dislikes instead of the old taste and keeps their scope', async () => {
+  const samples = [
+    ['tea', '홍차 선물세트', 'coffee_tea'], ['coffee', '원두 커피 선물세트', 'coffee_tea'],
+    ['tumbler', '텀블러 선물세트', 'kitchen'], ['cup', '머그컵 선물세트', 'kitchen'],
+    ['toy', '보드게임 선물세트', 'toy'], ['honey', '벌꿀 선물세트', 'food'],
+  ].map(([id, name, category]) => ({ ...products[0], id, name, category, allergens_declared: [] }));
+  const api = createApi({ catalog: async () => samples, fetcher: async url => {
+    assert.match(String(url), /\/auth\/v1\/user$/);
+    return verified();
+  } });
+  const send = async (text, preferences) => {
+    const session = { ...tasteSession(), state: { ...tasteSession().state, preferences } };
+    const response = await api.fetch(request(body({ agentMode: 'full-chat-feedback-2', text, session })), tasteConfig());
+    assert.equal(response.status, 200, text);
+    const turn = await response.json();
+    assert.deepEqual(turn.session.state.budget, session.state.budget);
+    assert.deepEqual(turn.session.state.excluded_ingredients, ['견과류']);
+    assert.doesNotMatch(turn.message, /적용하지 못했어요/);
+    return turn;
+  };
+  for (const text of ['예전에는 차를 좋아했는데 이제는 아니야', '예전에는 차를 좋아했는데 이제는 싫어해',
+    '이제 차를 싫어해', '차는 요즘 안 좋아해']) {
+    const result = await send(text, ['category:coffee_tea', 'type:tea', 'type:coffee', 'age:adult']);
+    assert.deepEqual(result.session.state.preferences, ['category:coffee_tea', 'type:coffee', 'age:adult', 'avoid_item:차'], text);
+    assert.deepEqual(result.session.state.excluded_categories, []);
+    assert.deepEqual(result.view.result.items.map(item => item.id), ['coffee']);
+  }
+  const coffee = await send('예전에는 커피를 좋아했는데 이제는 아니야', ['category:coffee_tea', 'type:coffee', 'type:tea']);
+  assert.deepEqual(coffee.view.result.items.map(item => item.id), ['tea']);
+  for (const text of ['원래 텀블러를 좋아했지만 요즘은 별로야', '텀블러는 이제 안 좋아해', '텀블러를 싫어해']) {
+    const item = await send(text, ['category:kitchen']);
+    assert.deepEqual(item.session.state.preferences, ['category:kitchen', 'avoid_item:텀블러']);
+    assert.deepEqual(item.view.result.items.map(product => product.id), ['cup']);
+  }
+  const category = await send('예전엔 장난감을 좋아했는데 이젠 싫어해', ['category:toy', 'age:adult']);
+  assert.deepEqual(category.session.state.preferences, ['age:adult']);
+  assert.deepEqual(category.session.state.excluded_categories, ['toy']);
 });
 
 test('photo-only chat sends image bytes for recognition and keeps related products through condition edits', async () => {

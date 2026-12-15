@@ -118,6 +118,14 @@ test('confirmed chat exclusions and likes persist while recalled conditions stay
   const updated = rememberTurn(data, prior, excluded, '2026-12-02T00:00:00Z', uuid);
   assert.deepEqual(activeFacts(updated, data.persons[0].id).map(f => f.value), ['avoid_item:마카롱', '우유', 'toy']);
 });
+
+test('a changed drink taste replaces the old memory without removing other tastes', () => {
+  const saved = said(emptyPersonalization(), '친구', { preferences: ['category:coffee_tea', 'type:tea', 'type:coffee', 'category:stationery'] });
+  const updated = said(saved, '친구', { preferences: ['avoid_item:차'] }, '2026-12-02T00:00:00Z');
+  const facts = activeFacts(updated, updated.persons[0].id);
+  assert.deepEqual(facts.map(fact => fact.value), ['category:coffee_tea', 'type:coffee', 'category:stationery', 'avoid_item:차']);
+  assert.deepEqual(decodePersonalization(JSON.stringify(updated)), updated);
+});
 test('gift reactions move confidence; remembered category tastes rank softly instead of filtering', () => {
   const friend = personalizeSession(session(), liked('친구', '과일'), '친구 선물');
   assert.deepEqual(friend.session.state.preferences, [], 'a remembered taste never becomes a filter');
