@@ -63,6 +63,8 @@ test('two-review mode rechecks a rejected revision, not a passing first action',
 test('the second and third prompts use diagnosed failures to recover a compound request', async () => {
  const session = ready();
  session.state.excluded_categories = ['food'];
+ const text = '자격시험에합격하셔서７만원까지보고있어.근데예전에는장난감을좋아했는데이제는질색이라빼고, 평소 취향은 잘 모르겠어.'.normalize('NFD');
+ const normalized = '자격시험에합격하셔서7만원까지보고있어.근데예전에는장난감을좋아했는데이제는질색이라빼고, 평소 취향은 잘 모르겠어.';
  const broad = { action: 'clarify', question: '어떤 요청인지 더 구체적으로 알려주세요.' };
  const partial = { action: 'update_conditions', patch: { occasion: '합격', budget: { amount_krw: 70000 } } };
  const corrected = { ...partial, patch: { ...partial.patch, excluded_categories: ['food', 'toy'] } };
@@ -73,14 +75,27 @@ test('the second and third prompts use diagnosed failures to recover a compound 
    env: { LLM_PROVIDER: 'openai-compatible', LLM_BASE_URL: 'https://llm.example/v1', LLM_API_KEY: 'fixture' },
    fetcher: async (_url, options) => {
      const { messages } = JSON.parse(options.body);
-     calls.push({ system: messages[0].content, input: JSON.parse(messages[1].content) });
+     const input = JSON.parse(messages[1].content);
+     calls.push({ system: messages[0].content, input });
+     assert.equal(input.text, text);
+     if (input.attempt === 3) {
+       assert.equal(input.requestHints.normalized, normalized);
+       assert.ok(input.requestHints.clauseTokens[0].includes('7'));
+       assert.deepEqual(input.requestHints.clauseTokens.slice(0, 3).map(tokens => tokens.join('')), [
+         '자격시험에합격하셔서7만원까지보고있어',
+         '근데예전에는장난감을좋아했는데',
+         '이제는질색이라빼고',
+       ]);
+     } else {
+       assert.equal(input.requestHints, undefined);
+     }
      assert.ok(responses.length);
      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(responses.shift()) } }] });
    },
  });
  const out = await run(agent, {
    session,
-   request: { kind: 'message', text: '자격시험에 합격하셔서 7만 원까지 보고 있어. 장난감은 질색이라 빼고, 평소 취향은 잘 모르겠어.', expectedVersion: 0 },
+   request: { kind: 'message', text, expectedVersion: 0 },
  });
  assert.equal(out.kind, 'recommendation');
  assert.equal(out.routing.llmCalls, 7);
@@ -98,6 +113,7 @@ test('the second and third prompts use diagnosed failures to recover a compound 
  assert.match(calls[3].system, /Second review.*independently reconstruct/);
  assert.deepEqual(calls[3].input.earlierAttempts.map(step => step.action), [broad]);
  assert.match(calls[4].system, /Attempt 3.*reconstruct from evidence/);
+ assert.match(calls[4].system, /Use requestHints/);
  assert.deepEqual(calls[4].input.earlierAttempts.map(step => step.action), [broad, partial]);
  assert.match(calls[4].input.validationFeedback.feedback, /excluded toys/);
  assert.equal(calls[4].input.state.budget.amount_krw, 50000);

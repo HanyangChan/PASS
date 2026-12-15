@@ -44,7 +44,23 @@ const SECOND_ATTEMPT = `Attempt 2 — diagnose and split the request into condit
 Use validationFeedback and previousAction to identify what failed. Read each clause separately and check recipient, occasion and age, budget and shipping, tastes, exclusions, and the requested operation. Distinguish conditions the user changed, existing conditions to keep, and genuinely unresolved points. Attribute each clause to the right person and use the current question only to resolve short replies or references. Build one corrected action from the supported conditions even if an optional detail is vague. If a required detail is still unresolved, ask one Korean question about that exact field. Do not ask for the whole request again.`;
 
 const THIRD_ATTEMPT = `Attempt 3 — reconstruct from evidence and resolve the smallest remaining ambiguity.
-Start over from state, the latest user message, the last relevant user messages, and current-turn tool observations. Use earlierAttempts only to avoid repeating rejected interpretations. Compare the plausible readings against explicit user wording and the requested operation. Prefer the reading that needs no new assumptions and preserves unrelated conditions. Apply the changes supported across the remaining readings if they allow the request to proceed. If the readings conflict on a required value, ownership, or a hard exclusion, ask one concrete Korean question that names the conflicting options or the missing value. If a tool already produced the requested result, finish with that observation. Do not guess or ask for a general rephrasing.`;
+Start over from state, the latest user message, the last relevant user messages, and current-turn tool observations. Use earlierAttempts only to avoid repeating rejected interpretations.
+Use requestHints to read irregular spacing, numbers with units, and clauses in order. These are mechanical spelling and boundary hints derived from text. Verify every change against the full original text, reading connected clauses together. Reattach numbers to their units. Keep negation and contrast with their target: a past like is not a present like, and an item exclusion does not exclude its whole category. Resolve omitted subjects from the current recipient and explicit user history only when the reference is clear.
+Compare the plausible readings against explicit user wording and the requested operation. Prefer the reading that needs no new assumptions and preserves unrelated conditions. Apply the changes supported across the remaining readings if they allow the request to proceed. If the readings conflict on a required value, ownership, or a hard exclusion, ask one concrete Korean question that names the conflicting options or the missing value. If a tool already produced the requested result, finish with that observation. Do not guess or ask for a general rephrasing.`;
+
+const koreanWords = new Intl.Segmenter('ko', { granularity: 'word' });
+const clauseBoundary = /[!?。！？;\n]+|[,.](?!\d)|(?=그런데|근데|하지만|다만|그리고|대신|이제는|지금은)/u;
+
+function requestHints(text) {
+  const normalized = text.normalize('NFKC').replace(/[\u200B\uFEFF]/g, '')
+    .replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').trim();
+  const clauses = normalized.split(clauseBoundary).map(clause => clause.trim()).filter(Boolean);
+  const clauseTokens = clauses.slice(0, 12).map(clause => {
+    const segments = koreanWords.segment(clause.slice(0, 240));
+    return Array.from(segments, part => part.segment).filter(token => token.trim());
+  });
+  return { ...(normalized !== text ? { normalized: normalized.slice(0, 1200) } : {}), clauseTokens };
+}
 
 const FIRST_REVIEW = `First review — give a concrete diagnosis. For a revision, name the exact clause or state field at issue, what the proposed action missed or assumed, and the next correction. A vague user detail alone does not justify asking again if it is optional or the current state already resolves it. Do not use a bare diagnosis such as "ambiguous".`;
 const SECOND_REVIEW = `Second review — independently reconstruct the intended change before comparing it with proposedAction. Consult earlierAttempts to detect unresolved failures, without accepting either prior interpretation as proof. Distinguish agreed conditions from an ambiguity that would materially change the result. For a revision, name the smallest remaining decision and whether to apply the supported fields, use an existing tool result, or ask a question about one concrete field.`;
@@ -123,7 +139,9 @@ export function createAgent({env={},fetcher=fetch,maxReviews=1,maxCalls=10,actor
         diagnostics.actorCalls++;diagnostics.revisions++;
         const validationFeedback={issues:review.issues,feedback:review.feedback};
         earlierAttempts.push({action,validationFeedback});
-        action=await actorModel(structuredClone({...context,attempt:round+2,previousAction:action,validationFeedback,earlierAttempts}),options);
+        const attempt=round+2;
+        action=await actorModel(structuredClone({...context,attempt,previousAction:action,validationFeedback,earlierAttempts,
+          ...(attempt===3?{requestHints:requestHints(context.text)}:{})}),options);
         if(!validAction(action))throw Error('invalid_revision');
         const fixedRevision=capabilityFix(context,action);
         if(fixedRevision)return fixedRevision;
