@@ -1,212 +1,102 @@
 # PASS — Personalized AI Shopping System
 
-Expo / React Native 기반 iOS·Android 선물 추천 앱입니다. 웹에서도 같은 모바일 화면과 서비스를 사용합니다.
+PASS는 받는 사람, 선물하는 날, 예산, 취향을 대화로 입력하면 조건에 맞는 상품을 골라주는 선물 추천 앱입니다. 웹·iOS·Android 화면은 Expo와 React Native로 구성합니다.
 
-[PASS 웹 앱](https://temporary-prompt-sable-s15js3l.vercel.app) · [추천 API 상태](https://pass-recommendation-api.a73342776.workers.dev/health)
+[VibeHub에서 PASS 열기](https://pass-new.ai.hy.miwork.ai) · [로컬 실행 가이드](docs/getting-started.md) · [프로젝트 구조](docs/project-structure.md)
 
-[실행 가이드](docs/getting-started.md) · [프로젝트 구조](docs/project-structure.md) · [배포 가이드](docs/deployment.md)
+## 앱 사용 흐름
 
-## VibeHub에서 실행
+- **AI 추천**에서 텍스트나 음성으로 받는 분과 예산을 입력하거나 선물 조건을 고릅니다. 한 문장에 여러 조건을 담을 수 있고, 나중에 취향이나 제외 항목을 추가하면 조건 요약과 추천 결과가 함께 갱신됩니다.
+- **선물 랭킹**에서 받는 분·상황·상품군·가격으로 필터링하고 인기순이나 가격순을 선택합니다. 상품 상세를 열면 **최근 본 선물**에 기록되며, 마이페이지에서 선택해 삭제할 수 있습니다.
+- **캘린더**에 매년 반복되는 일정을 추가하고 일정 카드에서 선물 추천을 시작할 수 있습니다. 크리스마스는 매년 12월 25일에 기본 일정으로 표시됩니다.
+- **마이페이지**에서 찜한 선물, 선물 기록, 지난 대화와 AI가 기억한 정보를 확인합니다. 추천 카드의 하트로 찜을 저장하고, 지난 대화는 다시 열어 이어갈 수 있습니다.
 
-VibeHub 배포용 Node.js 서버는 Expo 웹 페이지와 추천 API를 같은 주소에서 제공합니다. VibeHub의 `PORT`를 사용하며 `GET /healthz`는 프로세스 상태를, `GET /health`는 추천 API의 카탈로그 상태를 확인합니다.
+## 추천 아키텍처
+
+| 앱에서 보이는 이름 | 서버 에이전트 | 동작 |
+| --- | --- | --- |
+| 빠르게 | B · `full-chat` | 대화와 현재 조건을 바탕으로 조건 변경, 상품 검색, 추천 이유, 가상 예산 비교, 확인 질문 중 필요한 행동을 선택합니다. |
+| 꼼꼼하게 | C · `full-chat-feedback-2` | B와 같은 도구를 사용하고, 검토가 필요한 행동에 대해 새 조건 누락, 받는 분 혼동, 불필요한 질문, 잘못된 도구 선택을 추가로 점검합니다. |
+
+간단하고 명확한 조건 변경은 서버 규칙으로 적용할 수 있습니다. 예를 들어 “생선은 싫어하셔”라고 말하면 굴비와 연어가 제외되고, “전통차를 좋아한다”라고 말하면 선호가 반영됩니다. 모호한 요청은 선택한 에이전트가 현재 조건과 최근 발화를 함께 읽어 처리합니다.
+
+꼼꼼하게 모드는 행동을 검토할 때 최대 두 번 검토하고, 수정이 필요하면 최대 세 단계에서 행동을 제안합니다. 첫 단계에서 요청을 해석하고, 두 번째에서 문제를 진단해 발화를 조건별로 나누고, 세 번째에서 원래 발화와 도구 결과를 다시 대조합니다. 실제로 필요한 정보가 남아 있으면 해당 조건을 구체적으로 질문합니다.
+
+두 모드는 공통 추천 엔진에서 예산, 배송비 포함 여부, 제외 상품·성분, 상품군과 재고 조건을 적용해 후보를 최대 3개 보여줍니다. 가상 예산 비교 중에는 현재 예산을 유지합니다. 꼼꼼하게 모드에서는 친구의 생일에 예산을 10만 원 이상으로 설정하면 공통 기록의 작년 선물을 참고 후보로 보여줄 수 있습니다. 제외 조건을 적용하고 예산 초과 여부를 카드에 표시합니다.
+
+```mermaid
+flowchart LR
+  App["Expo 앱"] --> API["추천 API · 세션과 입력 검증"]
+  API --> Route{"조건을 바로 적용할 수 있나요?"}
+  Route -->|가능| Rules["조건 변경 규칙"]
+  Route -->|대화 해석 필요| Actor["AI · 행동 선택"]
+  Actor -->|빠르게| Engine["공통 PASS 엔진"]
+  Actor -->|꼼꼼하게 · 검토 필요| Review["AI · 행동 검토"]
+  Review -->|수정 요청| Actor
+  Review -->|검토 완료| Engine
+  Rules --> Engine
+  Catalog["상품 카탈로그"] --> Engine
+  Engine --> Result["추천 카드 · 확인 질문 · 비교"]
+  Result --> App
+```
+
+[API 진입점](api/worker.mjs) · [빠르게 구현](baseline/agents/full-chat/index.mjs) · [꼼꼼하게 검토 루프](baseline/agents/full-chat-feedback/index.mjs) · [공통 추천 엔진](lib/engine.mjs)
+
+## 계정과 기록
+
+| 환경 | 계정과 저장 방식 |
+| --- | --- |
+| VibeHub 기본 주소 | 로그인 입력 없이 브라우저별 시연 계정을 만듭니다. 찜, 최근 본 선물, 대화, 선물 기록과 일정은 해당 브라우저에 남습니다. 브라우저 데이터를 지우면 새 계정으로 시작합니다. |
+| Supabase 로그인 환경 | 일반 계정은 Supabase Auth를 사용합니다. 계정 동기화가 지원되는 기록은 Supabase에 저장되며 캘린더와 일부 설정은 기기에 저장됩니다. |
+| 실험 참가 화면 | `/survey`에서 참가자 코드로 시작합니다. 연결된 PostgreSQL에 실험 세션과 이벤트를 기록합니다. |
+
+VibeHub 시연 계정에는 지난 대화 3개가 표시됩니다. 친구의 커피·차 선호, 직장 동료의 문구 선호와 공통 선물 기록도 제공됩니다. **AI가 기억한 정보**에서는 기억한 내용이 추천에 어떻게 쓰이는지를 확인할 수 있습니다. 현재 대화에서 지정한 조건을 우선 적용합니다.
+
+[시연 계정과 저장 구현](mobile/src/auth/localDemoAccount.ts) · [공통 시연 대화](mobile/src/demoChatHistory.ts) · [참가자 화면과 실험 기록](mobile/src/survey/README.md)
+
+## 서버와 상품 데이터
+
+- **VibeHub**는 [Node 서버](api/vibehub-server.mjs)에서 Expo 웹과 API를 같은 도메인으로 제공합니다. `/api/demo/session`에서 시연 세션을 시작하고 `/api/demo/chat`에서 추천합니다. 일반 계정용 `/api/chat`은 Supabase 인증을 사용합니다. `/healthz`는 서버 상태를, `/health`는 사용 가능한 추천 에이전트와 상품 카탈로그를 표시합니다.
+- **모델 연동**은 서버에서 처리합니다. VibeHub에서는 승인 후 주입되는 `MINIAPP_LLM_BASE_URL`과 `MINIAPP_LLM_API_KEY`를 사용합니다. 로컬 추천 모델은 OpenAI 호환 공급자를 설정할 수 있습니다.
+- **상품 사진 및 첨부**를 지원합니다. 카메라나 앨범에서 선택한 사진을 메시지와 함께 보내면 AI가 품목을 분석해 비슷한 선물을 찾습니다. 상품 카드의 사진은 카탈로그에 연결된 이미지입니다.
+- **구매 체험**은 판매처 링크를 열고 사용자가 완료를 확인한 결과를 선물 기록에 남깁니다. 결제와 배송은 판매처에서 진행합니다.
+
+API는 `CATALOG_SOURCE`로 상품 데이터를 선택합니다.
+
+| 값 | 데이터 |
+| --- | --- |
+| `both` | 서버 기본값입니다. Amazon과 한국 선물 카탈로그를 합칩니다. |
+| `amazon` | Supabase의 Amazon 카탈로그를 사용합니다. Amazon 기준 실험을 재현할 때 지정합니다. |
+| `web` | 네이버 쇼핑 기반 [한국 선물 카탈로그](supabase/seed/products-kr.json)를 사용합니다. 로컬 시연은 이 값을 사용합니다. |
+
+한국 카탈로그의 상품 이미지는 API의 `/catalog-images/`에서 제공합니다. 일부 재고, 도착일과 포장 정보는 시연용 값입니다.
+
+[추천 API 설정](api/README.md) · [상품 수집 보고서](docs/catalog-kr/report.md)
+
+## 로컬 실행
+
+Node.js 22.13 이상에서 저장소 루트의 다음 명령을 실행합니다.
 
 ```sh
 npm ci
 npm --prefix mobile ci --legacy-peer-deps
 npm --prefix baseline/agents/d-langgraph ci
 npm run build
-./entrypoint.sh
+PASS_LOCAL_DEMO=1 ./entrypoint.sh
 ```
 
-로그인, 사용자 데이터 및 기본 상품 카탈로그는 PASS의 기존 Supabase 프로젝트를 사용합니다. 다른 Supabase 프로젝트를 사용하려면 `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`를 VibeHub 앱 설정의 환경변수에 함께 입력합니다. 연결된 `pass-db`는 PostgreSQL 접속 정보를 제공하므로 Supabase Auth 및 데이터 API 이전에는 별도 설계와 데이터 이전이 필요합니다. VibeHub에서 PASS의 AI Agent 접근을 승인한 후 재배포하면 서버가 자동 주입된 `MINIAPP_LLM_BASE_URL`과 `MINIAPP_LLM_API_KEY`를 함께 읽습니다. 기본 모델은 `gpt-5.6-luna`이고 `LLM_MODEL`로 바꿀 수 있습니다. 공급자·주소·키를 직접 설정한 경우에는 해당 설정을 사용합니다.
-
-기존 Worker의 요청 제한은 Node.js 프로세스 단위로 적용됩니다. IP 제한은 소켓 주소를 사용하므로 공유 프록시를 경유하는 배포에서는 해당 프록시 단위로 집계될 수 있습니다.
-
-VibeHub 기본 주소를 열면 브라우저마다 시연 계정이 만들어지고 개인 기록은 브라우저에 저장됩니다. 지난 대화 3개와 공통 기억·선물 기록은 새 시연 계정에도 표시됩니다. 시연 추천은 같은 주소의 `/api/demo/chat`에서 VibeHub 관리형 모델을 사용합니다. 로컬에서는 `PASS_LOCAL_DEMO=1 ./entrypoint.sh`로 시연을 켤 수 있습니다.
-
-## 아키텍처
-
-PASS 앱은 A(규칙 우선), B(풀 에이전트), C(피드백 에이전트)를 같은 채팅 API에서 선택한다. 아래는 영문 Amazon 상품 30만 개 벤치마크에 사용한 구현이다. 최신 조회·후보 표시·재검색 경로의 소스는 벤치마크 브랜치에 있다. [실험 코드와 결과](https://github.com/HanyangChan/PASS/blob/edaf87345b270bde95ae056b82e81ad1e1e74918/README.md#실험-방법) · [운영 구조와 배포 설정](docs/architecture.md)
-
-세 모드는 같은 상품 카탈로그와 PASS 추천 엔진으로 재고·예산·배송·제외 조건을 적용한다. 가상 예산 비교는 별도의 조건으로 계산하며, 현재 세션의 예산은 사용자가 변경을 요청할 때 갱신한다.
-
-### A · 규칙 우선 Router
-
-서버가 요청을 분류하고 다음 동작을 결정한다. 단순한 ASIN·상품명·모델명 조회는 카탈로그 인덱스에서 처리한다. 명확한 추천 조건은 규칙으로 적용하고, 해석이 필요한 문장에만 실험 설정의 LLM을 한 번 호출해 조건 후보를 만든다. 정확 상품을 하나로 좁히기 어려우면 색상이나 모델명을 묻는다.
-
-```mermaid
-flowchart LR
-  entry(["채팅 요청<br/>인증·입력 검증"])
-  route{"규칙 우선<br/>Router"}
-  index["상품 인덱스 조회<br/>ASIN·상품명·모델명"]
-  rules["명확한 조건 파싱"]
-  interpret["LLM 1회 호출<br/>조건 후보 추출"]
-  engine["공통 PASS 엔진<br/>검증·필터링·정렬"]
-  answer(["추천 카드<br/>또는 확인 질문"])
-
-  entry --> route
-  route -->|정확 상품| index --> engine
-  route -->|해석 가능| rules --> engine
-  route -->|추가 해석| interpret --> engine
-  engine --> answer
-```
-
-[A 실험 구현](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/api/router-agent.mjs)
-
-### B · 풀 에이전트
-
-단순한 정확 상품 요청은 인덱스로 처리한다. 일반 대화에서는 모델이 현재 조건과 최근 대화를 바탕으로 조건 변경, 상품 조회, 설명, 가상 예산 비교 또는 확인 질문을 선택한다. 서버는 허용된 도구와 인자를 검증하고, 필요할 때만 도구 결과를 모델에 돌려보낸다. 상품을 하나로 특정할 수 없으면 조건을 충족하는 확인 후보를 최대 3개 표시한다.
-
-```mermaid
----
-config:
-  flowchart:
-    nodeSpacing: 18
-    rankSpacing: 24
----
-flowchart LR
-  entry(["채팅 요청<br/>인증·입력 검증"])
-  route{"단순한 정확<br/>상품 조회인가?"}
-  index["상품 인덱스 조회<br/>조건에 맞는 결과 확인"]
-  answer(["추천 카드 · 확인 후보<br/>질문 · 비교 · 설명"])
-
-  subgraph run["행동과 도구 실행"]
-    direction TB
-    actor["LLM · 다음 행동 선택"]
-    tools["서버 검증과 PASS 엔진<br/>조건 적용·도구 실행"]
-    actor -->|행동 제안| tools
-    tools -.->|필요하면 도구 결과 전달| actor
-  end
-
-  entry --> route
-  route -->|정확 조회| index --> answer
-  route -->|일반 대화| run --> answer
-```
-
-[B 실험 구현](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/baseline/agents/full-chat/index.mjs)
-
-### C · 피드백 에이전트
-
-C는 B와 같은 상품 인덱스와 추천 엔진을 사용한다. 수령인 변경이나 제외 조건 수정처럼 검토가 필요한 행동은 검토자가 확인하고, 수정 근거를 행동 선택 모델에 전달한다. 행동당 검토는 최대 2회다. 실행 한도 안에서 요청을 어떻게 적용했는지 검토하고, 카드가 있으면 카탈로그 근거도 확인한다.
-
-복구 근거가 있는 빈 일반 추천은 예산·납기·제외 조건을 유지한 채 한 번 다시 검색한다. 고난도 실험에서 정확 상품도 첫 조회에서 못 찾았거나 후보가 여러 개이거나 검토에서 옵션 불일치가 확인되면 단서를 바탕으로 최대 한 번 재검색한다. 상품을 하나로 구분하기 어려우면 확인 질문과 후보를 표시한다.
-
-```mermaid
----
-config:
-  flowchart:
-    nodeSpacing: 18
-    rankSpacing: 24
----
-flowchart LR
-  entry(["채팅 요청<br/>인증·입력 검증"])
-  route{"단순한 정확<br/>상품 조회인가?"}
-  index["상품 인덱스 조회"]
-  answer(["추천 카드 · 확인 후보<br/>질문 · 비교 · 설명"])
-
-  subgraph decisions["행동 선택과 피드백"]
-    direction TB
-    actor["LLM · 행동 선택"]
-    review["검토 LLM<br/>행동당 최대 2회"]
-    actor -->|검토 필요| review
-    review ==>|수정 피드백| actor
-  end
-
-  subgraph results["검색과 결과 검토"]
-    direction TB
-    engine["서버 검증·PASS 엔진"]
-    retry["제약 유지·1회 재검색"]
-    audit["요청·상품 근거 점검"]
-    repair["옵션 단서로 1회 재검색"]
-
-    engine -->|첫 결과| audit
-    engine -->|복구 가능| retry --> audit
-    audit -->|옵션 불일치·첫 재검색| repair
-  end
-
-  entry --> route
-  route -->|정확 조회| index --> results
-  route -->|일반 대화| decisions
-  decisions -->|행동 실행| results
-  results --> answer
-
-  linkStyle 1 stroke:#a855c8,stroke-width:3px
-```
-
-[C 행동 검토](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/baseline/agents/full-chat-feedback/index.mjs) · [결과 검토와 재검색](https://github.com/HanyangChan/PASS/blob/627a8cfa11fc0b90e8f06c424d015bc1af679de9/api/full-chat-agent.mjs)
-
-### 비교 기준
-
-| 구분 | A · 규칙 우선 | B · 풀 에이전트 | C · 피드백 에이전트 |
-|---|---|---|---|
-| 다음 행동 결정 | 서버 규칙 | 모델이 제안하고 서버가 검증 | 모델이 제안하고 필요한 행동을 추가 검토 |
-| 단순 정확 상품 조회 | 카탈로그 인덱스 | 카탈로그 인덱스 | 카탈로그 인덱스와 조건부 재검색 |
-| 상품이 여러 개 일치할 때 | 확인 질문 | 확인 질문과 후보 최대 3개 | 근거가 있으면 재검색 후 확인 질문과 후보 최대 3개 |
-| 일반 추천의 빈 결과 | 조건 조정 안내 | 조건 조정 안내 | 복구 근거가 있으면 1회 재검색 |
-
-## 수령인별 기억과 구매 이력
-
-### 카드의 상황별 상품 평가
-
-추천 카드의 기존 **👍/👎** 버튼은 이 상황에 상품이 맞는지 평가합니다. 이 상품 평가만 같은 대화·같은 조건에서 비슷하게 맞는 후보의 순서를 조정합니다. 현재 명시한 품목·선호와 상황 적합도가 과거 평가보다 우선하며 카테고리 전체를 가산하지 않습니다. 수령인·기념일·선호·예산·제외 등 조건이 달라지거나 새 대화를 시작하면 이전 상황의 평가는 적용하지 않습니다.
-
-평가 당시 조건과 출처별 상품 키를 저장합니다. 같은 상품의 같은 평가를 다시 누르면 취소되며, 마이페이지의 **지난 피드백 반영** 스위치로 적용을 끌 수 있습니다. 설정은 기기에 계정별로 저장하며, 채팅 하단에는 별도 스위치를 표시하지 않습니다. 기존 형식의 설명 평가는 보존하지만 상품 선호로 변환하지 않습니다. 현재 수령인 고유 ID가 없으므로 이름이 같다는 이유로 다른 대화의 인물을 연결하지 않습니다. 계정의 현재 대화를 복원하면 그 대화의 평가도 복원합니다.
-
-재현·검증: `node --experimental-strip-types scripts/verify-context-feedback.mjs`. 운영 계정 대신 고정 카탈로그·가짜 인증을 사용합니다. [수정 및 검증 계획](docs/superpowers/plans/2026-11-16-context-feedback-validation.md).
-
-### 새 문장과 상품 적합성 후속 평가
-
-앱은 현재 명시한 상품군·종류에 맞는 후보만 보여주며, 3개를 채우려고 다른 종류를 끼워 넣지 않습니다. 꽃다발·필기구·차와 커피를 구분하고, 후보가 부족하면 적은 수를 보여주거나 없다고 안내합니다. 이런 경우의 버튼은 예산·상품 종류를 직접 입력하도록 돕고 기존 제외 조건은 자동 해제하지 않습니다.
-
-배송료·택배비, 명시적인 이전 예산 정정, 이전/현재 수령인 전환 등의 표현을 보완했습니다. 개발에 없던 문장은 입력과 기대값을 먼저 고정해 평가하고, 실제 상품은 별도 LLM 기준으로 검토했습니다. 평가자는 현재 코딩 어시스턴트와 같으며 독립 외부 모델이나 사람 평가를 뜻하지 않습니다. 상세 결과는 [후속 평가 보고서](docs/verification/unseen-and-llm-gift-review-2026-11-16.md)를 참고하세요.
-
-기존 수령인 기억과 구매 이력은 기기 내 계정별 기록으로 보존하며 분석에서만 별도로 조회합니다. AI 추천 화면에서는 이력 관리와 저장 기능을 숨겼으며 추천에는 현재 대화의 조건을 사용합니다. [보존 범위와 분석 경로](docs/personalization.md)를 참고하세요.
-
-## 에이전트 공통 베이스라인
-
-다섯 아키텍처가 공유하는 실행 가능한 추천 코어는 [`baseline/`](baseline/README.md)에 있다. 조건·세션·버전 검증, 질문, 고정 PASS 엔진, 원본 상태를 바꾸지 않는 예산 비교, 결과 제약 검증과 템플릿 응답을 제공한다. 앱의 A·B·C 모드는 이 공통 코어를 확장해 채팅 API에 연결한다.
+[http://localhost:3000](http://localhost:3000)에서 시연 화면을 엽니다. 로컬에서 두 AI 모드로 추천받으려면 `api/.dev.vars`에 `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`를 설정합니다. 키는 서버에서만 사용합니다.
 
 ```sh
-npm --prefix baseline test
-npm --prefix baseline run demo
+npm run typecheck
+npm run lint
+npm test
 ```
 
-[다섯 설계의 공통 범위와 확장 경계](baseline/docs/common-scope.md) · [현재 프로토타입 PRD](PRD.md)
+[개발 환경 설정](docs/getting-started.md) · [Worker와 Expo 배포 참고](docs/deployment.md)
 
-이전 버전·연구 자료·과거 평가 산출물은 정리했다. 음성인식, 카메라·앨범·파일 선택, 로그인과 개인화 구현은 유지한다. 첨부 기능은 파일명 표시까지이며 실제 서버 업로드·내용 분석은 아직 제공하지 않는다.
+## 실험 코드와 결과
 
-## 플랫폼 LLM 시험
+A 규칙 우선 Router는 실험 모드로 남아 있습니다. `/survey`에서 A, `/survey?mode=B`에서 빠르게, `/survey?mode=C`에서 꼼꼼하게를 실행합니다. [실험 참가 및 기록 방법](mobile/src/survey/README.md)
 
-A안 Router는 OpenAI 호환 플랫폼의 `deepseek-v4-flash`를 지원한다. 서버 `api/.dev.vars`에 플랫폼 키를 설정하고 `npm run smoke:llm`으로 실제 연결을 시험한다. 명확한 조건은 규칙으로 처리하고 모호한 발화에만 모델을 호출한다. [설정 및 실제 시험 결과](docs/llm-platform.md).
-
-LLM 연결부만 공통으로 사용할 때는 [`baseline/llm/`](baseline/llm/README.md)를 가져오면 됩니다. 공통 main에는 이 독립 모듈만 추가했으며 Router·조건 추출 프롬프트는 각 에이전트에서 구성합니다.
-
-A안의 Supervisor·전문 서브 에이전트·종합 판단 초기 구현을 추가했습니다. `A_ROUTER_LLM_MODE=subagents`로 시험하고, 설정을 생략하면 기존 `single`을 유지합니다. [실행·진단 안내](baseline/agents/a-router/README.md).
-
-## PR 로컬 검토
-
-Node 22.13 이상에서 저장소 루트의 `npm run setup` → `npm run setup:local` → `npm run dev:api` 순으로 실행합니다. 웹은 다른 터미널에서 `npm --prefix mobile run web -- --port 8766`으로 시작합니다. A 규칙 모드가 기본이며 서버 채팅은 Supabase 로그인이 필요합니다. B·C에는 서버 LLM 키가 필요합니다. 기존 환경 파일은 덮어쓰지 않습니다. [설정·포트·CORS·상태 확인 안내](api/README.md#로컬-시험)를 참고하세요.
-
-## 상품 카탈로그 선택 (`CATALOG_SOURCE`)
-
-앱의 A·B·C는 API가 한 번 불러온 같은 상품 목록을 쓴다. 이 목록은 `CATALOG_SOURCE`로 고른다. 기본값은 `amazon`이라 설정하지 않으면 지금과 같다.
-
-| 값 | 상품 |
-|---|---|
-| `amazon`(기본) | Supabase의 아마존(Kaggle) 카탈로그 |
-| `web` | 네이버 쇼핑에서 모은 한국 선물 카탈로그 `supabase/seed/products-kr.json`(명절·생일·수험·꽃, 590개) |
-| `both` | 둘을 합친 목록(같은 상품만 중복 제거) |
-
-웹 데모·실험에서 `web`을 켜는 방법은 둘 중 하나다.
-
-- `api/.dev.vars`에 `CATALOG_SOURCE=web` 한 줄을 넣고 `npm run dev:api`
-- 한 번만: `CATALOG_SOURCE=web npm run dev:api`
-
-배포한 Worker에서는 `npx wrangler deploy --var CATALOG_SOURCE:web`(api 폴더)로 켠다.
-
-앱의 선물 랭킹 화면과 게스트 채팅도 같은 카탈로그를 쓴다. 앱은 시작할 때 채팅 서버(`EXPO_PUBLIC_CHAT_API_URL`)의 `/health`에서 `catalog` 값을 읽어 따라가므로 서버 쪽 설정 하나만 바꾸면 된다. 서버에 닿지 않으면 `mobile/.env.local`의 `EXPO_PUBLIC_CATALOG_SOURCE`(기본 `amazon`)를 쓴다. `/health`의 `catalog` 값이 `naver-web-v1`이면 웹 카탈로그가 켜진 것이다. 웹 카탈로그 카드는 실제 상품 사진을 보여준다. 사진은 팀 공유용으로 `supabase/seed/images-kr/`에 커밋되어 있어 pull만 하면 뜨고, 채팅 서버가 `/catalog-images/<파일>`로 내려준다(로컬 API와 배포 Worker static assets 모두, 논문 캡처에는 사용하지 않음). 사진을 다시 준비할 때는 `node scripts/catalog/web/images.mjs`. 배송비는 네이버 목록의 기본 배송비이고, 도착일·재고·포장은 아마존 카탈로그와 같은 규칙으로 만든 데모 값이다. 품목 필터(`ITEM_FILTER=on`, 기본 `off`)를 켜면, 사용자가 말한 품목(예: "카네이션", "한우")의 상품이 3개 이상일 때 그 상품만 남긴 목록으로 A·B·C가 추천한다. 점수 계산과 LLM 호출은 그대로다.
-- 대화 중 품목이 바뀌면 가장 최근에 말한 품목을 따른다. "카네이션 말고 장미"처럼 말고·빼고·제외가 붙은 품목은 쓰지 않는다.
-- 한 글자 품목(배·김·꿀·떡·쌀)은 띄어 쓴 단어로만 인정한다. 그래서 배송·김치·떡볶이는 품목으로 읽지 않는다.
-- 현재 품목은 응답의 `session.item_filter`에, 적용 결과는 `itemFilter`에 담긴다. 켜는 방법은 `CATALOG_SOURCE`와 같다(`api/.dev.vars` 또는 `ITEM_FILTER=on npm run dev:api`).
-
-카탈로그 비교 결과는 [docs/catalog-kr/comparison.md](docs/catalog-kr/comparison.md), 수집 보고서는 [docs/catalog-kr/report.md](docs/catalog-kr/report.md)에 있다.
+다섯 에이전트 설계가 공유하는 실행 코어와 비교 방법은 베이스라인에서 확인할 수 있습니다. [베이스라인 실행 안내](baseline/README.md) · [공통 범위](baseline/docs/common-scope.md) · [이전 Amazon 벤치마크와 결과](https://github.com/HanyangChan/PASS/blob/edaf87345b270bde95ae056b82e81ad1e1e74918/README.md#실험-방법)
