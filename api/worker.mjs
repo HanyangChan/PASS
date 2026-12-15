@@ -116,10 +116,12 @@ function defaultCatalog(fetcher) {
       if (source === 'amazon') return amazon;
       lists.push(amazon);
     }
-    if (source !== 'amazon') lists.push(webCatalog.map(item => fromWebItem(item, today, { apiBase })));
+    if (source !== 'amazon') lists.push(webCatalog.filter(purchasableListing).map(item => fromWebItem(item, today, { apiBase })));
     return mergeCatalogs(...lists);
   };
 }
+// "알림받기 전용" listings only notify when stock returns; they cannot be bought, so they are never offered.
+export const purchasableListing = item => !/알림\s*받기\s*전용/.test(item?.name ?? '');
 const catalogLabel = env => { try { return catalogId(env.CATALOG_SOURCE); } catch { return 'invalid'; } };
 // Bounded contextual observations; never trusted as conditions or catalog facts.
 export function feedbackRanking(feedback, scope) {
@@ -135,9 +137,17 @@ export function withMemory(ranking, memory) {
   try { valid = validateMemoryContext(memory); } catch { throw new ApiError(400, 'invalid_request', '받는 사람 기억 형식을 확인해주세요.'); }
   return valid ? { ...ranking, memory: valid } : ranking;
 }
+// The ready-state shortcuts are about sweets and nuts; for picks with nothing to eat they offer
+// another set or a cheaper one instead.
+const edibleShortcuts = new Set(['food', 'snack', 'coffee_tea', 'health']);
+export function readyChoices(question, result) {
+  if (question.key || !result.items.length || result.items.some(item => edibleShortcuts.has(item.category))) return question;
+  return { ...question, choices: ['다른 거 보여줘', '좀 더 저렴한 걸로'] };
+}
 export function recommendationView(session, products, ranking = APP_RANKING) {
   const state = engineState(session.state);
-  return { question: singleQuestion(session), result: recommend(products, state, ranking), comparison: budgetAlternatives(products, state, ranking) };
+  const result = recommend(products, state, ranking);
+  return { question: readyChoices(singleQuestion(session), result), result, comparison: budgetAlternatives(products, state, ranking) };
 }
 
 async function limitRequests(limiter, key) {

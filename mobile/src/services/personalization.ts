@@ -37,6 +37,10 @@ const recipientAliases: Record<string, string> = {
   직장동료: '직장동료', '직장 동료': '직장동료', '회사 동료': '직장동료',
   // Listed so "친구" inside them is not read as a second, different person.
   여자친구: '여자친구', 여친: '여자친구', 남자친구: '남자친구', 남친: '남자친구',
+  // In-laws and step-parents contain 어머니/아버지 but are different people ("시어머니" is not "어머니").
+  시어머니: '시어머니', 시어머님: '시어머니', 시아버지: '시아버지', 시아버님: '시아버지', 시부모님: '시부모님',
+  장모님: '장모님', 장인어른: '장인어른',
+  새어머니: '새어머니', 새아버지: '새아버지', 외할머니: '외할머니', 외할아버지: '외할아버지',
 };
 // Stored person names count as recipients too, so "할머니" is recognised after it was remembered once.
 export function recipientsInText(text: string, known: string[] = []) {

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createApi } from '../worker.mjs';
+import { createApi, purchasableListing } from '../worker.mjs';
 import { singleInitial } from '../../lib/single-gift.mjs';
 
-const web = JSON.parse(readFileSync(new URL('../../supabase/seed/products-kr.json', import.meta.url)));
+// Listings that cannot be bought ("알림받기 전용") are left out of the served catalog.
+const web = JSON.parse(readFileSync(new URL('../../supabase/seed/products-kr.json', import.meta.url))).filter(purchasableListing);
 const amazonRows = JSON.parse(readFileSync(new URL('../../supabase/seed/products-amazon.json', import.meta.url))).slice(0, 40);
 const env = extra => ({ SUPABASE_URL: 'https://test.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', APP_ORIGINS: 'https://app.example',
   IP_LIMITER: { limit: async () => ({ success: true }) }, USER_LIMITER: { limit: async () => ({ success: true }) }, ...extra });

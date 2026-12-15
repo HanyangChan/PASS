@@ -98,3 +98,37 @@ test('unresolved ingredients and ambiguous user questions round trip without los
   const f=fixture([{action:'search_products'}]);const out=await f.send({session});assert.equal(out.status,200);assert.deepEqual(out.data.session,session);assert.equal(out.data.question.key,'issue');
   const q=fixture([{action:'clarify',question:'예산 상한을 하나로 알려주세요.'}]);const clarified=await q.send({text:'5만원 이하 최소 7만원'});assert.equal(clarified.status,200);assert.equal(clarified.data.question.key,'issue');assert.equal(clarified.data.session.state.budget.amount_krw,50000);
 });
+
+// QA 2026-12-15: in 꼼꼼하게 a failed follow-up put the retry notice into issues, so the app replaced the
+// recommendation cards with a question. The notice is a message; the cards and conditions stay.
+test('C retry notice keeps the current recommendation cards on screen',async()=>{
+  const vague={action:'clarify',question:'요청을 다시 구체적으로 말씀해 주세요.'};
+  const no={verdict:'revise',issues:['unnecessary_question'],feedback:'Do not ask.'};
+  const f=fixture([vague,no,vague,no,vague]);
+  const out=await f.send({agentMode:'full-chat-feedback-2',text:'음 글쎄'});
+  assert.equal(out.status,200);
+  assert.match(out.data.message,/이번 요청을 적용하지 못했어요/);
+  assert.deepEqual(out.data.session.issues,[]);
+  assert.equal(out.data.view.question.key,null);
+  assert.ok(out.data.view.result.items.length>0);
+  assert.deepEqual(out.data.session.state,ready().state);
+});
+
+test('teacher gifts carry the 청탁금지법 notice and the amount question names the teacher',async()=>{
+  const f=fixture([{action:'update_conditions',patch:{recipients:['아이 담임선생님'],occasion:'스승의날'}},{verdict:'pass',issues:[],feedback:''}]);
+  const session={state:{...singleInitial()},issues:[]};
+  const out=await f.send({agentMode:'full-chat-feedback-2',text:'지금 우리 아이 담임선생님 스승의날 선물',session});
+  assert.equal(out.status,200);
+  assert.match(out.data.message,/청탁금지법/);
+  assert.doesNotMatch(out.data.message,/직장동료/);
+});
+
+test('C explanation lists exactly the cards the app shows',async()=>{
+  const f=fixture([{action:'explain_recommendation'},finish]);
+  const out=await f.send({agentMode:'full-chat-feedback-2',text:'1순위는 왜 추천한 거야?'});
+  assert.equal(out.status,200);
+  const lines=out.data.message.split('\n').filter(line=>/^\d위 /.test(line));
+  assert.equal(lines.length,out.data.view.result.items.length);
+  out.data.view.result.items.forEach((item,i)=>assert.ok(lines[i].startsWith(`${i+1}위 ${item.name}:`),lines[i]));
+  assert.equal(out.data.routing.feedback.reviewCalls,0);
+});

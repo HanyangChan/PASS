@@ -1,7 +1,7 @@
 import { createAgent } from '../baseline/agents/full-chat/index.mjs';
 import { createSession, runTurn as coreTurn } from '../baseline/src/index.mjs';
 import { engineState, publicState, finishSingle, singleQuestion } from '../lib/single-gift.mjs';
-import { APP_RANKING } from '../lib/engine.mjs';
+import { APP_RANKING, recommend, budgetCost } from '../lib/engine.mjs';
 import { FRAGRANCE_NOTICE, FRAGRANCE_TAG } from '../lib/fragrance.mjs';
 import { optionalOccasionQuestion } from '../baseline/agents/full-chat/capabilities.mjs';
 import { FULL_CHAT_RETRY, REVIEW_RETRY } from '../baseline/agents/full-chat/prompts.mjs';
@@ -53,15 +53,23 @@ export async function prototypeFullChatTurn(input,products,{env,fetcher,signal,d
   }
   if(input.operation==='conditions'&&input.clearIssues===false) issues=input.issues;
   if(output.kind==='conversation') issues=input.issues;
+  // A retry notice is not a question about the gift: keeping it out of issues leaves the
+  // current recommendation cards on screen while the notice is shown as the message.
+  const retryOnly=issues.length===1&&issues[0]===resend;
+  if(retryOnly) issues=input.issues;
   const turn=finishSingle(before,state,issues,products,ranking);
   let message=turn.message;
-  if(output.kind==='conversation') message=conversation[output.responseType];
+  if(retryOnly) message=resend;
+  else if(output.kind==='conversation') message=conversation[output.responseType];
   else if(output.kind==='comparison') {
     const amount=output.evaluatedState.budget.amount_krw;
     const summary=output.result.cards.length?output.result.cards.map(p=>`${p.rank}위 ${p.name} (${p.budget_cost_krw.toLocaleString('ko-KR')}원)`).join(', '):'조건에 맞는 상품이 없습니다.';
     message=`예산을 ${amount.toLocaleString('ko-KR')}원으로 가정해 비교했어요. ${summary}\n현재 예산은 그대로입니다. 적용하려면 예산을 변경해 달라고 알려주세요.`;
   } else if(output.intent==='explain'&&output.result) {
-    message=output.result.cards.length?output.result.cards.map(p=>`${p.rank}위 ${p.explanation} 선호 점수 ${p.score}점입니다.`).join('\n')+'\n선호가 같으면 명절에는 선물세트를 우선해요. 그 안에서 예산에 가까운 가격대, 받는 분에게 어울리는 상품군, 리뷰 수를 비교해요.':output.result.message;
+    // Explain the cards the app shows (lib engine), not the agent's internal snapshot ranking, so the
+    // explanation never names an item that the display filters (e.g. a scented or nut product).
+    const core=engineState(state),shown=recommend(products,core,ranking).items;
+    message=shown.length&&core.budget.amount_krw!==null?shown.map((p,i)=>`${i+1}위 ${p.name}: 적용 비용 ${budgetCost(p,core).toLocaleString('ko-KR')}원, 예산 상한 ${core.budget.amount_krw.toLocaleString('ko-KR')}원 이하입니다. 선호 점수 ${p.score}점입니다.`).join('\n')+'\n선호가 같으면 명절에는 선물세트를 우선해요. 그 안에서 예산에 가까운 가격대, 받는 분에게 어울리는 상품군, 리뷰 수를 비교해요.':output.result.message;
   }
   if((output.kind==='comparison'||output.intent==='explain')&&output.result?.notice) message+=`\n${output.result.notice}`;
   if(state.preferences.includes(FRAGRANCE_TAG)) {
