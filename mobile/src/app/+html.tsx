@@ -36,6 +36,18 @@ const startupStyle = `
 }
 `;
 
+// iOS Safari zooms the page in when a text field under 16px gets focus (the chat input is 14px).
+// On touch screens every field is drawn at 16px, so tapping it no longer zooms; pinch zoom stays
+// available for people who need it, unlike maximum-scale=1 / user-scalable=no.
+export const touchInputStyle = `
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px !important; }
+  /* Only typed text decides the zoom; hints keep their design size so they stay on one line. */
+  input::placeholder, textarea::placeholder { font-size: 14px; }
+}
+`;
+
 // Runs directly from the HTML so the progress bar can appear before the Expo bundle loads.
 const startupScript = `
 (() => {
@@ -92,6 +104,7 @@ export default function RootHtml({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <ScrollViewStyleReset />
         <style>{startupStyle}</style>
+        <style>{touchInputStyle}</style>
       </head>
       <body>
         <div id="pass-startup" hidden>
