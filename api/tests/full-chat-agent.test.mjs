@@ -122,3 +122,13 @@ test('teacher gifts carry the 청탁금지법 notice and the amount question nam
   assert.match(out.data.message,/청탁금지법/);
   assert.doesNotMatch(out.data.message,/직장동료/);
 });
+
+test('C explanation lists exactly the cards the app shows',async()=>{
+  const f=fixture([{action:'explain_recommendation'},finish]);
+  const out=await f.send({agentMode:'full-chat-feedback-2',text:'1순위는 왜 추천한 거야?'});
+  assert.equal(out.status,200);
+  const lines=out.data.message.split('\n').filter(line=>/^\d위 /.test(line));
+  assert.equal(lines.length,out.data.view.result.items.length);
+  out.data.view.result.items.forEach((item,i)=>assert.ok(lines[i].startsWith(`${i+1}위 ${item.name}:`),lines[i]));
+  assert.equal(out.data.routing.feedback.reviewCalls,0);
+});
