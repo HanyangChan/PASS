@@ -1,19 +1,10 @@
 import { randomUUID } from '../randomId';
-import { chatApiUrl, demoInviteRequired } from '../runtimeConfig';
+import { chatApiUrl } from '../runtimeConfig';
 import type { AuthUser } from '../services/authService';
 
 async function startDemoSession() {
-  const fragment = window.location.hash.slice(1);
-  const invite = demoInviteRequired && /^[\w-]{32}$/.test(fragment) ? fragment : undefined;
-  const response = await fetch(new URL('/api/demo/session', chatApiUrl), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ invite }),
-  });
+  const response = await fetch(new URL('/api/demo/session', chatApiUrl), { method: 'POST' });
   if (!response.ok) throw new Error('시연 계정을 열지 못했어요.');
-  if (invite && window.location.hash === '#' + invite) {
-    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-  }
 }
 
 // A read-write transaction serializes creation across tabs in the same browser and origin.

@@ -1,4 +1,4 @@
-import { chatApiUrl, demoInviteRequired, localDemo } from './src/runtimeConfig';
+import { chatApiUrl, localDemo } from './src/runtimeConfig';
 import React, {
   createContext,
   useContext,
@@ -1904,7 +1904,7 @@ export function PassProvider({ children }: { children: React.ReactNode }) {
   if (!ready) return <View style={s.loading}><ActivityIndicator color={c.primary} /></View>;
   if (localDemo && !user) return (
     <View style={s.loading}>
-      <Text accessibilityRole="alert" style={s.note}>{demoInviteRequired ? '시연 계정을 열지 못했어요. 받은 시연 링크로 다시 열어주세요.' : '시연 계정을 열지 못했어요.'}</Text>
+      <Text accessibilityRole="alert" style={s.note}>시연 계정을 열지 못했어요.</Text>
       <Button label="다시 시도" onPress={() => window.location.reload()} />
     </View>
   );

@@ -14,7 +14,6 @@
     "android": "npm --prefix mobile run android",
     "ios": "npm --prefix mobile run ios",
     "build": "npm --prefix mobile run build:web",
-    "build:demo": "npm --prefix mobile run build:web:demo",
     "lint": "npm --prefix mobile run lint",
     "typecheck": "npm --prefix mobile run typecheck",
     "test:core": "node --experimental-strip-types --test tests/*.test.mjs",
