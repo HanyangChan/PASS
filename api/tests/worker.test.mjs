@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi } from '../worker.mjs';
 import { singleInitial, finishSingle } from '../../lib/single-gift.mjs';
+import { FULL_CHAT_RETRY } from '../../baseline/agents/full-chat/prompts.mjs';
 import { readFileSync } from 'node:fs';
 const products = JSON.parse(readFileSync(new URL('../../tests/fixtures/food-demo.json', import.meta.url)));
 const catalog = async () => products;
@@ -10,6 +11,297 @@ const env = () => ({ CATALOG_SOURCE: 'amazon', SUPABASE_URL: 'https://test.supab
 const body = (values = {}) => ({ operation: 'turn', session: { state: singleInitial(), issues: [] }, text: '부모님 예산 5만원', history: [], ...values });
 const request = (value = body(), headers = {}) => new Request('https://api.example/api/chat', { method: 'POST', headers: { Authorization: 'Bearer test.jwt.value', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(value) });
 const verified = async () => Response.json({ id: 'verified-owner', role: 'authenticated' });
+
+test('photo-only chat sends image bytes for recognition and keeps related products through condition edits', async () => {
+  const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const makeProduct = (id, name) => ({ ...products[0], id, name, seed_keywords: [] });
+  const photoProducts = [makeProduct('beef', '소고기 선물 세트'), makeProduct('other', '홍삼 선물 세트')];
+  let visionCalls = 0;
+  let recognized = '소고기';
+  const api = createApi({ catalog: async () => photoProducts, fetcher: async (url, options) => {
+    if (String(url).endsWith('/auth/v1/user')) return verified();
+    visionCalls++;
+    const { messages } = JSON.parse(options.body);
+    assert.deepEqual(messages[1].content[1], { type: 'image_url', image_url: { url: image } });
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ item: recognized }) } }] });
+  } });
+  const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_MODEL: 'gpt-5.6-luna', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' };
+  const session = { state: { ...singleInitial(), recipients: ['친구'], budget: { amount_krw: 100000, shipping_included: false } }, issues: [] };
+  const upload = (photo, authorization = 'Bearer test.jwt.value') => new Request('https://api.example/api/chat?image=1', {
+    method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(body({ session, text: '', image: photo })),
+  });
+
+  assert.equal((await api.fetch(upload(image, ''), config)).status, 401);
+  assert.equal((await api.fetch(upload('data:image/jpeg;base64,not-jpeg'), config)).status, 400);
+  assert.equal(visionCalls, 0);
+  const response = await api.fetch(upload(image), config);
+  assert.equal(response.status, 200);
+  const turn = await response.json();
+  assert.match(turn.message, /사진 속 품목\(소고기\)/);
+  assert.deepEqual(turn.view.result.items.map(item => item.id), ['beef']);
+  assert.doesNotMatch(JSON.stringify(turn), /base64/);
+  const changed = await api.fetch(request(body({ operation: 'conditions', session: turn.session, patch: { budget: { amount_krw: 90000 } } })), config);
+  assert.deepEqual((await changed.json()).view.result.items.map(item => item.id), ['beef']);
+  assert.equal(visionCalls, 1);
+  recognized = null;
+  const unclear = await api.fetch(upload(image), config);
+  assert.equal(unclear.status, 422);
+  assert.equal((await unclear.json()).code, 'image_unclear');
+});
+
+test('C resolves recorded condition edits and clears the stale occasion question', async () => {
+  const api = createApi({ catalog, fetcher: async url => {
+    if (String(url).endsWith('/auth/v1/user')) return verified();
+    assert.fail('These complete condition edits do not require a model call');
+  } });
+  const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' };
+  const original = { state: { ...singleInitial(), recipients: ['친구'], budget: { amount_krw: 200000, shipping_included: true }, excluded_ingredients: ['견과류'] }, issues: [] };
+  async function send(text, session = original) {
+    const response = await api.fetch(request(body({ agentMode: 'full-chat-feedback-2', text, session })), config);
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const birthday = await send('생일', { ...original, issues: ['친구에게 어떤 occasion으로 주는 선물인가요? (예: 생일, 집들이, 감사)', FULL_CHAT_RETRY] });
+  assert.equal(birthday.session.state.occasion, '생일');
+  assert.equal(birthday.view.question.key, null);
+  assert.doesNotMatch(birthday.message, /occasion|나누어/);
+  const toys = await send('장난감 선호', birthday.session);
+  assert.ok(toys.session.state.preferences.includes('category:toy'));
+  assert.equal(toys.view.question.key, null);
+
+  const sweet = await send('덜 단 상품으로');
+  assert.deepEqual(sweet.session.state.preferences, ['less_sweet']);
+  assert.deepEqual(sweet.session.state.excluded_ingredients, ['견과류']);
+  const combined = await send('생일 선물로 예산은 2만원 이하로 해줘 배송비 제외하고 식품도 제외해줘', { ...original, issues: ['예산을 얼마까지 생각하고 계세요?'] });
+  assert.equal(combined.session.state.occasion, '생일');
+  assert.deepEqual(combined.session.state.budget, { amount_krw: 20000, shipping_included: false });
+  assert.deepEqual(combined.session.state.excluded_categories, ['food']);
+  assert.deepEqual(combined.session.state.excluded_ingredients, ['견과류']);
+  assert.equal(combined.view.question.key, null);
+
+  for (const text of ['먹을거는 넣지말고, 실용적인걸로', '먹을거는 추천하지마.', '음식 제외']) {
+    const result = await send(text);
+    assert.deepEqual(result.session.state.excluded_categories, ['food', 'snack', 'coffee_tea', 'health']);
+    if (text.includes('실용')) assert.ok(result.session.state.preferences.includes('practical'));
+    assert.equal(result.view.question.key, null);
+  }
+  const healthOnly = await send('건강 식품 제외');
+  assert.deepEqual(healthOnly.session.state.excluded_categories, ['health']);
+});
+
+test('C offers unseen products under the existing constraints and then reports when none remain', async () => {
+  const sample = Array.from({ length: 7 }, (_, i) => ({ ...products[0], id: `other-${i}` }));
+  const api = createApi({ catalog: async () => sample, fetcher: verified });
+  const state = { ...singleInitial(), recipients: ['친구'], budget: { amount_krw: 100000, shipping_included: true } };
+  let session = { state, issues: [] };
+  const seen = new Set();
+  for (let i = 0; i < 4; i++) {
+    const response = await api.fetch(request(body({ agentMode: 'full-chat-feedback-2', operation: i === 0 ? 'view' : 'turn', text: '다른 상품은 없나', session })), {
+      ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1',
+    });
+    assert.equal(response.status, 200);
+    const turn = await response.json();
+    const ids = turn.view.result.items.map(item => item.id);
+    assert.equal(ids.length, [3, 3, 1, 0][i]);
+    assert.ok(ids.every(id => !seen.has(id)));
+    for (const id of ids) seen.add(id);
+    assert.deepEqual(turn.session.state, state);
+    if (i === 3) assert.match(turn.message, /다른 상품을 찾지 못했어요/);
+    session = turn.session;
+  }
+});
+
+test('B and C immediately apply each grandchild follow-up without losing earlier conditions', async () => {
+  const sample = ['toy', 'food', 'snack', 'coffee_tea', 'health', 'stationery', 'digital', 'bag'].map(category => ({
+    ...products[0], id: category, category, name: `입학 선물세트 ${category}`, price_krw: 39000, shipping_fee_per_set_krw: 1000,
+  }));
+  const api = createApi({ catalog: async () => sample, fetcher: async url => {
+    if (String(url).endsWith('/auth/v1/user')) return verified();
+    assert.fail('Verified condition edits must finish without the model');
+  } });
+  const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' };
+  const initial = {
+    ...singleInitial(), recipients: ['손주들'], budget: { amount_krw: 50000, shipping_included: true },
+    preferences: ['age:child'], excluded_ingredients: ['견과류'],
+  };
+  for (const agentMode of ['full-chat', 'full-chat-feedback-2']) {
+    let session = { state: initial, issues: [FULL_CHAT_RETRY] };
+    const followUps = [
+      ['손주가 이제 대학입학해', [], /성인/],
+      ['손주의 나이가 많아', [], /성인/],
+      ['장난감 제외하고', ['toy'], /장난감 제외/],
+      ['추천', ['toy'], /상품을 골랐어요/],
+      ['손주가 먹을거를 별로 안좋아해', ['toy', 'food', 'snack', 'coffee_tea', 'health'], /식품.*제외/],
+    ];
+    for (const [text, exclusions, message] of followUps) {
+      const response = await api.fetch(request(body({ agentMode, text, session })), config);
+      assert.equal(response.status, 200, text);
+      const turn = await response.json();
+      session = turn.session;
+      assert.deepEqual(session.state, { ...initial, occasion: '입학', preferences: ['age:adult'], excluded_categories: exclusions }, text);
+      assert.deepEqual(session.issues, []);
+      assert.equal(turn.view.question.key, null);
+      assert.match(turn.message, message);
+      assert.doesNotMatch(turn.message, /적용하지 못했어요/);
+      assert.ok(turn.view.result.items.length);
+      assert.ok(turn.view.result.items.every(item => !exclusions.includes(item.category) && item.total <= 50000));
+    }
+
+    session = { state: initial, issues: [] };
+    const question = await (await api.fetch(request(body({ agentMode, text: '손주의 나이가 많아', session })), config)).json();
+    assert.match(question.message, /연령대를 알려주실래요/);
+    assert.deepEqual(question.session.state, initial);
+    assert.equal(question.view.question.key, null);
+    const answered = await (await api.fetch(request(body({ agentMode, text: '20대예요', session: question.session })), config)).json();
+    assert.deepEqual(answered.session.state.preferences, ['age:adult']);
+    assert.deepEqual(answered.session.state.budget, initial.budget);
+  }
+});
+
+test('grandchild preferences work when phrased differently and keep named product exclusions narrow', async () => {
+  const sample = [
+    { ...products[0], id: 'blocks', name: '조립 블록 선물세트', category: 'toy' },
+    { ...products[0], id: 'doll', name: '인형 선물세트', category: 'toy' },
+  ];
+  const api = createApi({ catalog: async () => sample, fetcher: verified });
+  const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' };
+  const agentMode = 'full-chat-feedback-2';
+  let session = { state: { ...singleInitial(), recipients: ['손녀'], budget: { amount_krw: 50000, shipping_included: false } }, issues: [] };
+  for (const text of ['손녀가 이번에 대학에 들어가', '조립 블록 빼줘', '손녀가 먹는 건 좋아하지 않아요']) {
+    const response = await api.fetch(request(body({ agentMode, text, session })), config);
+    assert.equal(response.status, 200);
+    session = (await response.json()).session;
+  }
+  assert.equal(session.state.occasion, '입학');
+  assert.deepEqual(session.state.excluded_categories, ['food', 'snack', 'coffee_tea', 'health']);
+  assert.deepEqual(session.state.preferences, ['age:adult', 'avoid_item:조립 블록']);
+});
+
+test('C localizes genuine occasion comparisons and records review loops without conversation text', async () => {
+  const steps = [
+    { action: 'clarify', question: '생일과 집들이 중 어느 occasion인가요?' },
+    { verdict: 'pass', issues: [], feedback: '' },
+    { action: 'search_products' }, { verdict: 'pass', issues: [], feedback: '' },
+    { action: 'search_products' }, { verdict: 'pass', issues: [], feedback: '' },
+  ];
+  const diagnostics = [];
+  const api = createApi({ catalog, onDiagnostic: event => diagnostics.push(event), fetcher: async url => {
+    if (String(url).endsWith('/auth/v1/user')) return verified();
+    assert.ok(steps.length);
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(steps.shift()) } }] });
+  } });
+  const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' };
+  const state = { ...singleInitial(), recipients: ['친구'], budget: { amount_krw: 50000, shipping_included: true } };
+  const send = async (text, session = { state, issues: [] }) => (await api.fetch(request(body({ agentMode: 'full-chat-feedback-2', text, session })), config)).json();
+  const ambiguous = await send('생일이나 집들이 선물이 필요해');
+  assert.match(ambiguous.message, /생일과 집들이 중 어느 상황인가요/);
+  assert.doesNotMatch(ambiguous.message, /occasion/);
+  const limited = await send('맞는 후보를 찾아봐줘');
+  assert.doesNotMatch(limited.message, /나누어/);
+  assert.deepEqual(limited.session.state, state);
+  assert.equal(diagnostics[0].event, 'recommendation_turn_incomplete');
+  assert.equal(diagnostics[0].reason, 'no_progress');
+  assert.doesNotMatch(JSON.stringify(diagnostics), /맞는 후보/);
+  const resumed = await send('덜 단 상품으로', limited.session);
+  assert.deepEqual(resumed.session.issues, []);
+  assert.ok(resumed.session.state.preferences.includes('less_sweet'));
+});
+
+test('explicit appliance, beauty and lotion exclusions apply in B and C and clear a stale retry', async () => {
+  const base = products[0];
+  const sample = [
+    { ...base, id: 'dryer', name: '프리미엄 헤어드라이어 선물세트', category: 'personal_care' },
+    { ...base, id: 'lotion-kr', name: '바디로션 선물세트', category: 'beauty', seed_keywords: ['바디로션'] },
+    { ...base, id: 'lotion-en', name: '바디케어 기프트 세트', name_en: 'Body Lotion Gift Set', category: 'beauty', seed_keywords: ['바디로션'] },
+    { ...base, id: 'cream', name: '수분 핸드크림 선물세트', category: 'beauty' },
+    { ...base, id: 'lip', name: '립스틱 선물세트', category: 'makeup' },
+  ];
+  let modelCalls = 0;
+  const api = createApi({ catalog: async () => sample, fetcher: async url => {
+    if (String(url).endsWith('/auth/v1/user')) return verified();
+    modelCalls++;
+    throw Error('explicit exclusion should not call the model');
+  } });
+  const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1', ITEM_FILTER: 'on' };
+  for (const agentMode of ['full-chat', 'full-chat-feedback-2']) {
+    const initial = { state: { ...singleInitial(), recipients: ['친구'], occasion: '생일', budget: { amount_krw: 50000, shipping_included: true }, excluded_ingredients: ['견과류'] }, issues: [FULL_CHAT_RETRY], item_filter: '바디로션' };
+    const send = async (text, session = initial) => {
+      const response = await api.fetch(request(body({ agentMode, text, session })), config);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const combined = await send('가전기기 빼줘 로션은 제외해줘');
+    assert.equal(combined.agent, agentMode);
+    assert.equal(combined.mode, 'rules_fast');
+    assert.match(combined.message, /생활가전, 로션 제외 조건을 적용했어요/);
+    assert.deepEqual(combined.session.issues, []);
+    assert.deepEqual(combined.session.state.budget, initial.state.budget);
+    assert.deepEqual(combined.session.state.excluded_ingredients, ['견과류']);
+    assert.deepEqual(combined.session.state.excluded_categories, ['personal_care']);
+    assert.ok(combined.session.state.preferences.includes('avoid_lotion'));
+    assert.equal(combined.session.item_filter, null);
+    const ids = combined.view.result.items.map(product => product.id);
+    assert.ok(ids.includes('cream'));
+    assert.ok(ids.every(id => !['dryer', 'lotion-kr', 'lotion-en'].includes(id)));
+
+    const beauty = await send('뷰티는 제외해줘', combined.session);
+    assert.deepEqual(beauty.session.state.excluded_categories, ['personal_care', 'beauty', 'makeup']);
+    assert.deepEqual(beauty.view.result.items, []);
+    const cosmetics = await send('화장품은 빼줘', combined.session);
+    assert.deepEqual(cosmetics.session.state.excluded_categories, ['personal_care', 'beauty']);
+    const restored = await send('로션 제외 취소해줘', combined.session);
+    assert.ok(!restored.session.state.preferences.includes('avoid_lotion'));
+    assert.deepEqual(restored.session.state.excluded_categories, ['personal_care']);
+    const pending = await send('가전기기 제외', { ...initial, issues: ['피해야 할 성분을 알려주세요.'] });
+    assert.deepEqual(pending.session.issues, ['피해야 할 성분을 알려주세요.']);
+  }
+  assert.equal(modelCalls, 0);
+});
+
+test('misspelled lotion and named products never expand to category exclusions', async () => {
+  const base = products[0];
+  const groups = [
+    { category: 'beauty', drop: '바디로션 선물세트', keep: '핸드크림 선물세트', command: '료션은 제외해줘', label: '로션' },
+    { category: 'kitchen', drop: '스테인리스 텀블러', keep: '머그컵 선물세트', command: '텀블러 빼고 추천해줘', label: '텀블러' },
+    { category: 'makeup', drop: '립스틱 선물세트', keep: '마스카라 선물세트', command: '립스틱만 제외해줘', label: '립스틱' },
+    { category: 'audio', drop: '블루투스 이어폰', keep: '블루투스 스피커', command: '이어폰은 빼주세요', label: '이어폰' },
+  ];
+  const state = { ...singleInitial(), recipients: ['친구'], budget: { amount_krw: 50000, shipping_included: true }, excluded_ingredients: ['견과류'] };
+  for (const { category, drop, keep, command, label } of groups) {
+    const sample = [{ ...base, id: 'excluded', name: drop, category }, { ...base, id: 'retained', name: keep, category }];
+    let modelCalls = 0;
+    const api = createApi({ catalog: async () => sample, fetcher: async url => {
+      if (String(url).endsWith('/auth/v1/user')) return verified();
+      modelCalls++;
+      throw Error('a product command must not ask the model to infer its category');
+    } });
+    const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' };
+    for (const agentMode of ['a-router', 'full-chat', 'full-chat-feedback-2']) {
+      const send = async (text, session, operation = 'turn') => {
+        const response = await api.fetch(request(body({ agentMode, operation, text, session })), config);
+        assert.equal(response.status, 200, `${agentMode} ${text}`);
+        return response.json();
+      };
+      const started = { state, issues: [] };
+      const original = await send('', started, 'view');
+      assert.ok(original.view.result.items.some(item => item.id === 'excluded'));
+      const excluded = await send(command, started);
+      assert.match(excluded.message, new RegExp(`^${label} 제외 조건을 적용했어요`));
+      assert.deepEqual(excluded.session.state.excluded_categories, []);
+      assert.deepEqual(excluded.session.state.excluded_ingredients, ['견과류']);
+      assert.deepEqual(excluded.view.result.items.map(item => item.id), ['retained']);
+      const refreshed = await send('', excluded.session, 'view');
+      assert.deepEqual(refreshed.view.result.items.map(item => item.id), ['retained']);
+      const unknown = await send('존재하지않는상품 제외', excluded.session);
+      assert.match(unknown.message, /확인하지 못했어요/);
+      assert.deepEqual(unknown.session.state, excluded.session.state);
+      const restored = await send(`${label} 제외 취소`, excluded.session);
+      assert.deepEqual(restored.session.state.preferences, []);
+      assert.ok(restored.view.result.items.some(item => item.id === 'excluded'));
+    }
+    assert.equal(modelCalls, 0);
+  }
+});
 
 test('authenticated browser and native turns use server engine and return matching ranking', async () => {
   const api = createApi({ catalog,  fetcher: verified });

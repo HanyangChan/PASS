@@ -2,6 +2,7 @@ import { runTurn as runCoreTurn } from '../../src/index.mjs';
 import { BaselineError, checkedPatch, validateSession, validateCatalog } from '../../src/contracts.mjs';
 import { CATEGORIES,PREFERENCE_TAGS } from '../../src/vendor/catalog.mjs';
 import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
+import { itemExclusionTerm } from '../../src/vendor/product-exclusions.mjs';
 import { parseConditions, classifyIntent } from './parser.mjs';
 import { safeDiagnostics } from './subagents/contracts.mjs';
 
@@ -12,7 +13,7 @@ const preferences=new Set(PREFERENCE_TAGS);
 function validateInterpretation(value, state) {
   if (!value || typeof value.unresolved!=='boolean' || !Array.isArray(value.questions) || value.questions.length>12 || value.questions.some(q=>typeof q!=='string'||!q.trim()||q.length>400)) throw new BaselineError('invalid_interpretation');
   const next=checkedPatch(state,value.patch);
-  if (next.preferences.some(p=>!preferences.has(p)) || next.excluded_categories.some(c=>!CATEGORIES.includes(c)) || next.excluded_ingredients.some(a=>!ALLERGEN_NAMES.includes(a)) || ![null,'basic','formal'].includes(next.packaging)) throw new BaselineError('invalid_interpretation');
+  if (next.preferences.some(p=>!preferences.has(p)&&!itemExclusionTerm(p)) || next.excluded_categories.some(c=>!CATEGORIES.includes(c)) || next.excluded_ingredients.some(a=>!ALLERGEN_NAMES.includes(a)) || ![null,'basic','formal'].includes(next.packaging)) throw new BaselineError('invalid_interpretation');
   return value;
 }
 function deadlineCall(interpret,input,timeoutMs,signal) {

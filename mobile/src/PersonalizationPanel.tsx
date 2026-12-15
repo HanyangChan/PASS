@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
-import { randomUUID } from 'expo-crypto';
+import { ChevronDown, ChevronUp, UserRound } from 'lucide-react-native';
+import { randomUUID } from './randomId';
 import { Text, TextInput } from './Typography';
 import type { Gift } from './domain';
 import type { usePersonalization } from './usePersonalization';
 import { activeFacts, deleteFact, deleteGift, deletePerson, editFactValue, flipFact, recordGift, setGiftOutcome, type MemoryFact } from './services/personalization';
 import { conditionLabel } from './services/conditionLabels';
+import { isSharedMemoryId } from './services/sharedMemory';
 import { AVOID_TAGS, confidence, RECALL_CONFIDENCE } from '../../lib/memory.mjs';
-import { colors as c } from './theme';
-import { SectionHeader } from './components';
+import { colors as c, fonts as f } from './theme';
+import { GiftImage } from './components';
 
 const SOURCE: Record<MemoryFact['source_type'], string> = { self_stated: '본인이 말함', stated_by_giver: '직접 말씀하셨어요', observed_outcome: '선물 반응으로 알았어요', inferred: '짐작했어요' };
 const KIND: Record<MemoryFact['kind'], string> = { preference: '취향', excluded_category: '빼는 선물', allergy: '알레르기', profile: '정보' };
@@ -48,31 +50,49 @@ export function PersonalizationPanel({ store, saved, disabled: chatPending }: Pr
       <Text style={[styles.actionText, disabled && { color: c.muted }]}>{label}</Text>
     </Pressable>
   );
-  return <View>
-    {store.ready && <SectionHeader title={`받는 분 ${data.persons.length}명`} />}
-    <View style={styles.panel}>
-    <Text style={styles.text}>다음 선물 추천에 활용되는 정보예요.</Text>
+  return <View style={styles.panel}>
+    <View style={styles.intro}>
+      {store.ready && <Text accessibilityRole="header" style={styles.heading}>받는 분 {data.persons.length}명</Text>}
+      <Text style={styles.text}>다음 선물을 고를 때 이 정보를 참고해요.</Text>
+    </View>
     {!!store.error && <View><Text accessibilityRole="alert" style={styles.text}>{store.error}</Text>{!store.ready && <Pressable accessibilityRole="button" onPress={store.retry} style={styles.action}><Text style={styles.actionText}>다시 불러오기</Text></Pressable>}</View>}
     {!store.ready && !store.error && <Text style={styles.text}>기억한 정보를 불러오고 있어요.</Text>}
     {store.ready && !data.persons.length && (
       <Text style={styles.text}>아직 기억한 정보가 없어요. 대화에서 “엄마는 커피를 좋아하시고 땅콩 알레르기가 있어요”처럼 받는 분의 취향이나 알레르기를 알려주세요.</Text>
     )}
-    {data.persons.map(person => {
+    {store.ready && data.persons.map(person => {
       const facts = activeFacts(data, person.id);
       const gifts = data.giftEvents.filter(e => e.person_id === person.id);
       const expanded = open === person.id;
+      const name = person.name === '직장동료' ? '직장 동료' : person.name;
+      const unrecordedGifts = saved.filter(gift => !gifts.some(event => event.snapshot.id === gift.id)).slice(0, 5);
       return <View key={person.id} style={styles.person}>
-        <Text accessibilityRole="header" style={styles.name}>{person.name}</Text>
+        <View style={styles.row}>
+          <View style={styles.avatar}><UserRound size={20} color={c.primary} /></View>
+          <View style={styles.flex}>
+            <Text accessibilityRole="header" style={styles.name}>{name}</Text>
+            <Text style={styles.meta}>기억 {facts.length}개 · 준 선물 {gifts.length}개</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${name} 상세 정보 ${expanded ? '접기' : '펼치기'}`}
+            accessibilityState={{ expanded }} onPress={() => setOpen(expanded ? null : person.id)}
+            style={({ pressed }) => [styles.expand, (expanded || pressed) && styles.expandActive]}>
+            {expanded ? <ChevronUp size={20} color={c.primary} /> : <ChevronDown size={20} color={c.muted} />}
+          </Pressable>
+        </View>
         {!facts.length && <Text style={styles.text}>기억한 내용이 없어요.</Text>}
         {facts.map(fact => <View key={fact.id} style={styles.fact}>
           <View style={styles.row}>
             <View style={styles.flex}>
-              <Text style={styles.name}>{describe(fact)}</Text>
+              <View style={styles.factLabels}>
+                <Text style={styles.kind}>{KIND[fact.kind]}</Text>
+                {isSharedMemoryId(fact.id) && <Text style={styles.meta}>공통 기본 정보</Text>}
+              </View>
+              <Text style={styles.factTitle}>{describe(fact)}</Text>
               <Text style={styles.text}>{recommendationEffect(fact)}</Text>
             </View>
-            {action('수정', () => setEditing({ id: fact.id, label: conditionLabel(fact.value) }), undefined, `${describe(fact)} 수정`)}
+            {!isSharedMemoryId(fact.id) && action('수정', () => setEditing({ id: fact.id, label: conditionLabel(fact.value) }), undefined, `${describe(fact)} 수정`)}
           </View>
-          {expanded && <Text style={styles.text}>{SOURCE[fact.source_type]} · {level(fact)}</Text>}
+          {expanded && !isSharedMemoryId(fact.id) && <Text style={styles.text}>{SOURCE[fact.source_type]} · {level(fact)}</Text>}
           {editing?.id === fact.id && <>
             <TextInput
               accessibilityLabel={`${KIND[fact.kind]} 수정 내용`}
@@ -96,39 +116,52 @@ export function PersonalizationPanel({ store, saved, disabled: chatPending }: Pr
             </View>
           </>}
         </View>)}
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setOpen(expanded ? null : person.id)} style={styles.action}>
-          <Text style={styles.actionText}>{expanded ? '상세 정보 접기' : '상세 정보'}</Text>
-        </Pressable>
-        {expanded && <>
-          <Text style={styles.subtitle}>준 선물</Text>
-          {gifts.map(event => <View key={event.id} style={styles.fact}>
-            <Text style={styles.text}>{event.snapshot.name} · {event.given_on} · {event.outcome === 'liked' ? '좋아했어요' : event.outcome === 'disliked' ? '별로였어요' : '반응을 아직 몰라요'}</Text>
-            <View style={styles.actions}>
+        {expanded && <View style={styles.details}>
+          <Text accessibilityRole="header" style={styles.subtitle}>준 선물</Text>
+          {!gifts.length && <Text style={styles.text}>아직 준 선물 기록이 없어요.</Text>}
+          {gifts.map(event => <View key={event.id} style={styles.gift}>
+            <View style={styles.row}>
+              <GiftImage gift={event.snapshot} size={44} />
+              <View style={styles.flex}>
+                <Text style={styles.giftTitle}>{event.snapshot.name}</Text>
+                <Text style={styles.meta}>{[event.given_on, event.occasion, isSharedMemoryId(event.id) ? '공통 선물 기록' : event.outcome === 'liked' ? '좋아했어요' : event.outcome === 'disliked' ? '별로였어요' : '반응 미확인'].filter(Boolean).join(' · ')}</Text>
+              </View>
+            </View>
+            {!isSharedMemoryId(event.id) && <View style={styles.actions}>
               {event.outcome === 'unknown' && action('좋아했어요', () => void store.update(old => setGiftOutcome(old, event.id, 'liked', now(), randomUUID)))}
               {event.outcome === 'unknown' && action('별로였어요', () => void store.update(old => setGiftOutcome(old, event.id, 'disliked', now(), randomUUID)))}
               {action('기록 삭제', () => void store.update(old => deleteGift(old, event.id)), undefined, `${event.snapshot.name} 기록 삭제`)}
-            </View>
+            </View>}
           </View>)}
-          {saved.length ? <>
-            <Text style={styles.text}>찜한 선물 중 이 분께 준 선물을 기록하면, 반응에 따라 다음 추천에 반영해요.</Text>
-            {saved.filter(gift => !gifts.some(e => e.snapshot.id === gift.id)).slice(0, 5).map(gift => action(`${gift.name} 줬어요`, () => void store.update(old => recordGift(old, person.name, gift, null, now(), randomUUID))))}
-          </> : <Text style={styles.text}>준 선물을 기록하려면 먼저 하트로 찜해주세요.</Text>}
-          {action(`${person.name} 기억 모두 삭제`, () => void store.update(old => deletePerson(old, person.id)))}
-        </>}
+          {!!unrecordedGifts.length && <Text style={styles.meta}>찜한 선물에서 추가</Text>}
+          {unrecordedGifts.map(gift => action(`${gift.name} 줬어요`, () => void store.update(old => recordGift(old, person.name, gift, null, now(), randomUUID))))}
+          {!isSharedMemoryId(person.id) && action(`${name} 기억 모두 삭제`, () => void store.update(old => deletePerson(old, person.id)))}
+        </View>}
       </View>;
     })}
-    </View>
   </View>;
 }
 const styles = StyleSheet.create({
-  panel: { gap: 8, marginHorizontal: 20 },
-  subtitle: { fontSize: 13, fontWeight: '600', color: c.text, marginTop: 4 },
-  name: { fontSize: 14, fontWeight: '600', color: c.text },
-  text: { fontSize: 12, lineHeight: 19, color: c.muted },
-  person: { borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 12, gap: 6 },
-  fact: { borderTopWidth: 1, borderColor: c.border, paddingTop: 6, gap: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  flex: { flex: 1 },
+  panel: { gap: 12, marginHorizontal: 16, marginTop: 12 },
+  intro: { gap: 3, paddingHorizontal: 4, paddingBottom: 4 },
+  heading: { fontFamily: f.bold, fontSize: 18, lineHeight: 26, color: c.text },
+  subtitle: { fontFamily: f.bold, fontSize: 15, lineHeight: 22, color: c.text },
+  name: { fontFamily: f.bold, fontSize: 17, lineHeight: 24, color: c.text },
+  text: { fontFamily: f.regular, fontSize: 14, lineHeight: 22, color: c.muted },
+  meta: { fontFamily: f.regular, fontSize: 12, lineHeight: 18, color: c.muted },
+  person: { borderWidth: 1, borderColor: c.border, backgroundColor: c.white, borderRadius: 18, padding: 14, gap: 12 },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' },
+  expand: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' },
+  expandActive: { backgroundColor: c.tint, borderColor: c.tint },
+  fact: { backgroundColor: c.background, borderRadius: 12, padding: 12, gap: 8 },
+  factLabels: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 3 },
+  kind: { fontFamily: f.medium, fontSize: 12, lineHeight: 18, color: c.primary, backgroundColor: c.tint, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
+  factTitle: { fontFamily: f.bold, fontSize: 15, lineHeight: 23, color: c.text },
+  details: { borderTopWidth: 1, borderColor: c.border, paddingTop: 12, gap: 8 },
+  gift: { backgroundColor: c.background, borderRadius: 12, padding: 10, gap: 6 },
+  giftTitle: { fontFamily: f.medium, fontSize: 14, lineHeight: 21, color: c.text },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  flex: { flex: 1, minWidth: 0 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
   action: { paddingVertical: 8, minHeight: 44, justifyContent: 'center' },
   actionText: { fontSize: 13, color: c.primary },

@@ -3,7 +3,21 @@ import { createSession, runTurn as coreTurn } from '../baseline/src/index.mjs';
 import { engineState, publicState, finishSingle, singleQuestion } from '../lib/single-gift.mjs';
 import { APP_RANKING } from '../lib/engine.mjs';
 import { FRAGRANCE_NOTICE, FRAGRANCE_TAG } from '../lib/fragrance.mjs';
+import { optionalOccasionQuestion } from '../baseline/agents/full-chat/capabilities.mjs';
+import { FULL_CHAT_RETRY, REVIEW_RETRY } from '../baseline/agents/full-chat/prompts.mjs';
 export { FullChatError } from '../baseline/agents/full-chat/index.mjs';
+
+const resend = '이번 요청을 적용하지 못했어요. 다시 보내거나 선물 조건에서 바꿔주세요.';
+const retryMessages = new Set([FULL_CHAT_RETRY, REVIEW_RETRY, resend]);
+export function fullChatIssues(issues) {
+  return issues.filter(issue => !retryMessages.has(issue) && !optionalOccasionQuestion(issue));
+}
+
+function userQuestion(question, feedback) {
+  if (feedback && retryMessages.has(question)) return resend;
+  if (/\boccasion\b/i.test(question) && !/[가-힣]/.test(question)) return '선물하는 상황을 한 가지로 알려주세요.';
+  return question.replace(/\boccasion\b/gi, '상황');
+}
 
 const conversation={
   greeting:'안녕하세요! 받는 분과 예산을 알려주시면 선물을 함께 골라드릴게요.',
@@ -35,7 +49,7 @@ export async function prototypeFullChatTurn(input,products,{env,fetcher,signal,d
   let issues=[];
   if(output.kind==='question') {
     const missing=await coreTurn({session:output.session,products:catalog,request:{kind:'view',expectedVersion:output.session.version}});
-    if(missing.kind!=='question'||missing.question!==output.question) issues=[output.question];
+    if(missing.kind!=='question'||missing.question!==output.question) issues=[userQuestion(output.question, output.routing.agent.startsWith('full-chat-feedback'))];
   }
   if(input.operation==='conditions'&&input.clearIssues===false) issues=input.issues;
   if(output.kind==='conversation') issues=input.issues;

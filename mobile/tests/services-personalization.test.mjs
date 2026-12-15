@@ -9,6 +9,7 @@ import {
   decodePersonalization, switchRecipient, assertSameRecipient, recordGift, setGiftOutcome, flipFact, deleteFact, editFactValue, deletePerson, activeFacts, personNamed,
   migrateV1, recipientsInText, relationOf, memoryContext,
 } from '../src/services/personalization.ts';
+import { isSharedMemoryId, sharedCoworkerGift, withSharedMemory } from '../src/services/sharedMemory.ts';
 
 let n = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
@@ -39,6 +40,21 @@ test('empty memory leaves the request exactly as before', () => {
     assert.deepEqual(result.reasons, []);
     assert.deepEqual(protectRememberedAllergies(result.session, emptyPersonalization()), result.session);
   }
+});
+test('accounts see the same default preferences and gift while their own facts take precedence', () => {
+  const first = said(emptyPersonalization(), '친구', { excluded_categories: ['coffee_tea'] });
+  const second = emptyPersonalization();
+  const a = withSharedMemory(first), b = withSharedMemory(second);
+  assert.equal(b.persons.length, 2);
+  assert.deepEqual(withSharedMemory(b), b);
+  assert.deepEqual(activeFacts(a, personNamed(a, '친구').id).map(f => f.kind), ['excluded_category']);
+  assert.deepEqual(memoryContext(b, ['친구']).facts.map(f => f.value), ['category:coffee_tea']);
+  assert.deepEqual(memoryContext(b, ['직장 동료']).facts.map(f => f.value), ['category:stationery']);
+  assert.deepEqual(a.giftEvents[0].snapshot, sharedCoworkerGift.snapshot);
+  assert.deepEqual(b.giftEvents[0].snapshot, sharedCoworkerGift.snapshot);
+  assert.ok(!first.facts.some(f => isSharedMemoryId(f.id)));
+  assert.deepEqual(second, emptyPersonalization());
+  assert.notEqual(a.facts, b.facts);
 });
 test('changing recipient removes previous recipient conditions and unresolved questions', () => {
   const mom = personalizeSession(session(), memory(), '엄마 선물').session;

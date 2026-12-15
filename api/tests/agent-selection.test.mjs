@@ -7,9 +7,9 @@ import { birthdayGiftHistory } from '../../lib/birthday-gift-history.mjs';
 const env={CHAT_AGENT:'full-chat',LLM_PROVIDER:'openai-compatible',LLM_API_KEY:'synthetic-secret',SUPABASE_URL:'https://test.supabase.co',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test',IP_LIMITER:{limit:async()=>({success:true})},USER_LIMITER:{limit:async()=>({success:true})}};
 const session=()=>({state:{...singleInitial(),recipients:['어머니'],budget:{amount_krw:50000,shipping_included:true}},issues:[]});
 const request=body=>new Request('https://test/api/chat',{method:'POST',headers:{Authorization:'Bearer synthetic.jwt','Content-Type':'application/json'},body:JSON.stringify({operation:'turn',session:session(),text:'추천해줘',history:[],...body})});
-function fixture({ actor, review } = {}) {
+function fixture({ actor, review, demoAccess } = {}) {
  let calls=0;
- const api=createApi({catalog:async()=>products,fetcher:async(url,options)=>{
+ const api=createApi({catalog:async()=>products,demoAccess,fetcher:async(url,options)=>{
   if(String(url).includes('/auth/v1/user'))return Response.json({id:'owner',role:'authenticated'});
   calls++;
   const messages=JSON.parse(options.body).messages,context=JSON.parse(messages[1].content);
@@ -35,6 +35,27 @@ test('unrecognized request modes fail before any model call',async()=>{
   const response=await f.api.fetch(request({agentMode}),env);assert.equal(response.status,400);assert.equal((await response.json()).code,'invalid_request');
  }
  assert.equal(f.calls(),0);
+});
+test('local demo chat uses the same B and C agents with its own session', async () => {
+ const f = fixture({ demoAccess: { session: req => req.headers.get('cookie') === 'demo=signed' ? 'browser-session' : null } });
+ const demoRequest = (agentMode, cookie) => new Request('https://test/api/demo/chat', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+  body: JSON.stringify({ operation: 'turn', session: session(), text: '추천해줘', history: [], agentMode }),
+ });
+ assert.equal((await fixture().api.fetch(demoRequest('full-chat', 'demo=signed'), env)).status, 404);
+ assert.equal((await f.api.fetch(demoRequest('full-chat'), env)).status, 401);
+ assert.equal((await f.api.fetch(demoRequest('a-router', 'demo=signed'), env)).status, 400);
+ assert.equal((await f.api.fetch(demoRequest('full-chat', 'demo=signed'), { ...env, LLM_API_KEY: '' })).status, 503);
+ assert.equal(f.calls(), 0);
+ for (const [mode, calls] of [['full-chat', 2], ['full-chat-feedback-2', 4]]) {
+  const before = f.calls();
+  const response = await f.api.fetch(demoRequest(mode, 'demo=signed'), env);
+  assert.equal(response.status, 200);
+  const turn = await response.json();
+  assert.equal(turn.agent, mode);
+  assert.equal(turn.mode, 'llm');
+  assert.equal(f.calls() - before, calls);
+ }
 });
 test('condition edits and view hydration honor selection and mode stays isolated per request',async()=>{
  const f=fixture();

@@ -7,8 +7,8 @@ import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
 const EXTRA_OCCASIONS = '프로젝트\\s*완료|프로젝트\\s*종료|반려동물\\s*입양|인턴\\s*수료|기분\\s*전환|서프라이즈|산후조리|첫\\s*출근|자격시험|100일|프러포즈|프로포즈|집들이|홈파티|병문안|송별회|환송회|수료식|전시회|연주회|마니또|첫만남|소개팅|상견례|감사|초대|퇴원|회복|쾌유|출산|육아|입사|취업|송별|퇴사|퇴직|이직|은퇴|수료|합격|시험|유학|전시|공연|출간|대회|수상|경품|여행|답례|입양|깜짝|미안|화해|청혼|약혼|재회';
 const categories = [
   ['coffee_tea','커피|홍차|녹차|전통차|(?<![가-힣])차(?=[를을는은도가이로와랑나]|보다|[\\s,.!?]|$)'], ['snack','과자|간식|초콜릿|쿠키|한과|디저트|사탕|젤리|(?<![가-힣])단\\s*(?:것|거|걸)(?=\\s*좋아)'],
-  ['health','건강식품|영양제|비타민|유산균|홍삼|(?<![가-힣])건강(?!\\s*식품)'],
-  ['food','과일|(?<!건강)식품|음식|기름|오일|고기|한우'], ['beauty','향수|화장품|스킨케어|로션|뷰티(?:\\s*상품)?(?:\\s*전체)?|피부\\s*관리'],
+  ['health','건강\\s*식품|영양제|비타민|유산균|홍삼|(?<![가-힣])건강(?!\\s*식품)'],
+  ['food','과일|(?<!건강\\s*)식품|음식|기름|오일|고기|한우'], ['beauty','향수|화장품|스킨케어|로션|뷰티(?:\\s*상품)?(?:\\s*전체)?|피부\\s*관리'],
   ['makeup','메이크업|립스틱|섀도|틴트'], ['fitness','운동|헬스|요가|피트니스|등산|골프|러닝'],
   ['audio','이어폰|헤드폰|헤드셋|스피커|음악|음향기기'], ['jewelry','주얼리|목걸이|팔찌|귀걸이|반지|보석'],
   ['watch','시계'], ['bag','가방|백팩|핸드백|크로스백'], ['accessory','지갑|선글라스|벨트|모자|넥타이|스카프|패션\\s*소품'],
@@ -20,6 +20,8 @@ const categories = [
 ];
 // "안 좋아하셔", "못 드세요", "안 써요": they do not use or like it.
 const NOT_USE = '(?:안|못)\\s*(?:좋아(?:하세요|하셔요|하셔|해요|해)?|드세요|드셔(?:요)?|드시고|드시는|마셔(?:요)?|마시세요|마시고|마시는|써(?:요)?|쓰세요|쓰셔(?:요)?|쓰시고|쓰는|하세요|하셔(?:요)?|해(?:요)?)';
+const FOOD_DISLIKE = `(?:별로(?:\\s*(?:${NOT_USE}|좋아하지\\s*않(?:아|아요|으세요|으셔)|예요|에요|야))?|${NOT_USE}|좋아하지\\s*않(?:아|아요|으세요|으셔))(?=$|[\\s,.!?])`;
+const GRANDCHILD = '손주|손자|손녀';
 const ALL_WORDS =categories.map(([,words])=>words).join('|');
 // Gift items named in the Korean catalog. They only express a wish ("핸드크림 좋아해" → 뷰티); excluding
 // one item ("양말 말고") must not drop its whole category, so they are never used for exclusions.
@@ -49,7 +51,14 @@ const listOf = all => `(?:(?:${all})\\s*(?:이나|나|이랑|랑|하고|와|과|
 const LIST = listOf(ALL_WORDS), WISH_LIST = listOf(WISH_WORDS);
 const wordsIn = (text, wish=false) => text ? categories.flatMap(([category,words])=>[...text.matchAll(new RegExp(wish?wishWords(category,words):words,'g'))].map(m=>[category,m[0]])) : [];
 const question = text => ({ patch:{}, questions:[text], unresolved:true, route:'clarification' });
-const RECIPIENTS='직장\\s*상사|직장\\s*동료|회사\\s*동료|여자\\s*친구|남자\\s*친구|여친|남친|시어머니|시아버지|장모님|장인어른|부모님|어머니|아버지|할머니|할아버지|교수님|선생님|선배|후배|팀장님|부장님|상사|엄마|아빠|친구|동료|연인|애인|남편|아내|와이프|언니|누나|오빠|남동생|여동생|동생|조카|아들|딸|손주|손녀|자녀|이모|삼촌|고모|(?<![가-힣])형(?![가-힣])';
+const RECIPIENTS=`직장\\s*상사|직장\\s*동료|회사\\s*동료|여자\\s*친구|남자\\s*친구|여친|남친|시어머니|시아버지|장모님|장인어른|부모님|어머니|아버지|할머니|할아버지|교수님|선생님|선배|후배|팀장님|부장님|상사|엄마|아빠|친구|동료|연인|애인|남편|아내|와이프|언니|누나|오빠|남동생|여동생|동생|조카|아들|딸|(?:${GRANDCHILD})(?:들)?|자녀|이모|삼촌|고모|(?<![가-힣])형(?![가-힣])`;
+const grandchildRelation = new RegExp(`^(${GRANDCHILD})(?:들)?$`);
+export function sameGrandchildRelation(left, right) {
+  const relation = grandchildRelation.exec(left)?.[1];
+  return Boolean(relation && relation === grandchildRelation.exec(right)?.[1]);
+}
+const collegeAdmission = /(?<![가-힣])(?:이제\s*|이번에\s*)?(?:대학(?:교)?\s*(?:에\s*)?(?:입학(?:을\s*앞두고\s*있(?:어요|어|습니다)|하(?:게\s*됐(?:어요|어)|려고\s*해(?:요)?|는|거든(?:요)?)|해(?:요)?|했(?:어요|어|습니다)|할\s*예정(?:이에요|이야)?|이(?:라서|에요|야)|\s*축하)?|들어가(?:요|는|게\s*됐(?:어요|어))?)|새내기(?:가\s*됐(?:어요|어)|예요|야))(?=$|[\s,.!?])/;
+const olderRecipient = /^(?:(?:이제|이미)\s*)?나이(?:가|는|도)?\s*(?:좀\s*|꽤\s*|제법\s*)?(?:많(?:아요|아|습니다|은\s*편(?:이에요|이야)?)|있(?:어요|어|습니다))[.!?\s]*$/;
 const OCCASION_WORDS = '결혼\\s*기념일|기념일|명절|설날|추석|한가위|설|생일|생신|(?:수능|수험생|수험)(?:\\s*응원)?|개업|개원|졸업|입학|승진|결혼|환갑|칠순|팔순|고희|돌잔치|어버이날|스승의\\s*날|크리스마스|발렌타인\\s*데이|화이트\\s*데이|빼빼로\\s*데이';
 const OCCASION_ENDING = '(?:이라(?:서)?|라(?:서)?|인데(?:요)?|이어서|여서|해서|했(?:으니까|거든요?|어(?:요)?|는데)|이(?:에요|야)|예요)';
 const occasionPattern = new RegExp(
@@ -162,24 +171,45 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   const take=(re,fn)=>{rest=rest.replace(re,(...args)=>{fn?.(...args);return ' ';});};
   const occasions=[];
   const occasionOf=o=>{o=o.replace(/\s+/g,'');return /^(?:설|설날|추석|한가위)$/.test(o)?'명절':o==='생신'?'생일':/기념일/.test(o)?'기념일':/수능|수험/.test(o)?'수험':o==='개원'?'개업':o==='스승의날'?'스승의 날':o;};
+  let ageProfile;
+  take(collegeAdmission,()=>{ occasions.push('입학'); ageProfile='age:adult'; });
   // A situation can introduce the request ("집들이라 선물을 찾고 있어") or modify a gift.
   take(occasionPattern,(_,occasion)=>occasions.push(occasionOf(occasion)));
   if (unique(occasions).length>1) return question('이번 선물은 어떤 상황에 주는 건가요?');
   if (occasions.length) patch.occasion=occasions[0];
   const recipients=[];
-  take(new RegExp(`(?:(유아|초등학생|중학생|고등학생|성인|\\d+세)\\s*)?(${RECIPIENTS})(?:는|은|에게|한테|께|가|이)?`,'g'),(_,age,r)=>recipients.push(age?`${age} ${recipientName(r)}`:recipientName(r)));
+  take(new RegExp(`(?:(유아|초등학생|중학생|고등학생|성인|\\d+세)\\s*)?(${RECIPIENTS})(?:는|은|에게|한테|께|가|이|의)?`,'g'),(_,age,r)=>{
+    const prior = state.recipients.length === 1 ? state.recipients[0] : '';
+    recipients.push(age ? `${age} ${recipientName(r)}` : sameGrandchildRelation(r, prior) ? prior : recipientName(r));
+  });
   if (unique(recipients).length>1) return question('이번에 선물할 수령인 한 명을 지정해 주세요.');
   if (recipients.length) {
     patch.recipients=unique(recipients);
     if (state.recipients.length && JSON.stringify(patch.recipients)!==JSON.stringify(state.recipients)) state=initial();
   }
+  const ageAnswer = /^(?:나이(?:가|는)?\s*)?(\d{1,3})\s*(살|세|대)(?:이에요|예요|입니다|이야|이요|이거든(?:요)?|이\s*됐(?:어요|어))?[.!?\s]*$/.exec(rest.trim());
+  if ((patch.recipients ?? state.recipients).length === 1 && ageAnswer && Number(ageAnswer[1]) > 0 && Number(ageAnswer[1]) <= 120) {
+    const age = Number(ageAnswer[1]);
+    ageProfile = age < 13 ? 'age:child' : age < 20 ? 'age:teen' : age < 60 ? 'age:adult' : 'age:elder';
+    rest = '';
+  } else if (olderRecipient.test(rest.trim())) {
+    const knownAge = ageProfile ?? state.preferences.find(value => value === 'age:adult' || value === 'age:elder');
+    if (!knownAge) {
+      const clarification = question('받는 분의 연령대를 알려주실래요? 예를 들어 20대나 25살처럼 알려주세요.');
+      const justAge = state.recipients.length === 1 && Object.keys(patch).every(key => key === 'recipients');
+      return justAge ? { ...clarification, askOptionalAge: true } : clarification;
+    }
+    ageProfile = knownAge;
+    rest = '';
+  }
+  if (ageProfile) patch.preferences = [...state.preferences.filter(value => !value.startsWith('age:')), ageProfile];
   take(/아까\s*(?:말한\s*)?무향\s*조건(?:은|는)?\s*가져가지\s*마/g,()=>{patch.preferences=(patch.preferences??state.preferences).filter(p=>p!=='avoid_fragrance');});
   // Persist the name-based fragrance rule without excluding whole categories.
   take(/향\s*(?:제품\s*)?(?:제외|조건)\s*(?:해제|취소)|향(?:이|은)?\s*(?:강한|센|진한)\s*(?:제품|상품|것)(?:은|는|도|을)?\s*(?:포함해도\s*돼|제외\s*(?:취소|해제))/g,()=>{patch.preferences=(patch.preferences??state.preferences).filter(p=>p!=='avoid_fragrance');});
   take(/향(?:이|은)?\s*(?:강한|센|진한)\s*(?:제품|상품|것|건|거)(?:은|는|도|을)?\s*(?:빼(?:줘|고|주세요)|빼\s*주세요|제외(?:해줘|하고|해)?|싫어(?:하세요|하셔요|하셔|해요|해))/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'avoid_fragrance']);});
-  take(/(?:먹는\s*(?:것|거|건|걸)|음식|먹거리)(?:은|는|도|을)?\s*(?:빼(?:줘|고|주세요)|빼\s*주세요|제외(?:해줘|하고|해)?|싫어(?:하세요|해요|해)|말고)/g,()=>{
+  take(new RegExp(`(?<![가-힣])(?:먹(?:는|을)\\s*(?:것|거|건|걸)|음식|먹거리)(?:은|는|도|을|를)?\\s*(?:${FOOD_DISLIKE}|빼(?:줘|고|주세요)|빼\\s*주세요|제외(?:\\s*해\\s*(?:줘|주세요)|하고|해)?(?!\\s*(?:취소|해제))|싫어(?:하세요|해요|해)|(?:넣지|추천하지)\\s*(?:마(?:세요)?|말(?:고|아\\s*(?:줘|주세요)))|말고)`,'g'),()=>{
     const edible=['food','snack','coffee_tea','health'];
-    patch.excluded_categories=unique([...state.excluded_categories,...edible]);
+    patch.excluded_categories=unique([...(patch.excluded_categories??state.excluded_categories),...edible]);
     patch.preferences=(patch.preferences??state.preferences).filter(p=>!edible.some(c=>p===`category:${c}`)&&!['type:tea','type:coffee'].includes(p));
   });
   // Excluding perfume means fragrance products, not the whole beauty category.
@@ -201,6 +231,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   take(/단맛\s*없는|무가당|안\s*단|달지\s*않은/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'unsweetened']);});
   take(/(?:너무\s*)?단\s*(?:것|거|건|걸|음식|간식)(?:은|는|을)?\s*(?:싫어(?:하세요|하셔요|하셔|해요|해)?|별로(?:예요|에요|야)?|안\s*좋아(?:하세요|하셔|해요|해)?|피해\s*(?:줘|주세요)|빼\s*(?:줘|주세요)|말고)/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'less_sweet']);});
   take(/덜\s*단|덜\s*달게/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'less_sweet']);});
+  take(/실용적(?:인|으로)(?:\s*(?:것|거|걸|건|선물|상품|제품)(?:으로|로)?)?/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'practical']);});
   const allergens=unique([...ALLERGEN_NAMES,'견과']).sort((a,b)=>b.length-a.length).join('|');
   const tagOf=name=>name==='견과'?'견과류':name;
   const listOf=group=>[...group.matchAll(new RegExp(allergens,'g'))].map(m=>tagOf(m[0]));
@@ -239,7 +270,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   for (const [category,words] of categories) {
     take(new RegExp(`(${words})(?:는|은|를|을|가)?\\s*(?:제외\\s*취소|포함해도\\s*돼)`,'g'),()=>{patch.excluded_categories=(patch.excluded_categories??state.excluded_categories).filter(x=>x!==category);});
     // "과자랑 초콜릿은 빼줘", "커피나 차 좋아해": the verb applies to every item of the list before it.
-    take(new RegExp(`(${LIST})?(${words})(?:는|은|를|을|가|도)?\\s*(?:좋아하지\\s*않(?:아|으세요|으셔)|${NOT_USE}|싫어(?:하세요|하셔|해요)?|빼(?:줘|주세요|고)|빼\\s*주세요|제외(?:해\\s*(?:줘|주세요)|하고)?|말고|별로)`,'g'),(_,list,word)=>{
+    take(new RegExp(`(${LIST})?(${words})(?:는|은|를|을|가|도)?\\s*(?:좋아하지\\s*않(?:아요|아|으세요|으셔)|${NOT_USE}|싫어(?:하세요|하셔|해요|해)?|빼(?:줘|주세요|고)|빼\\s*주세요|제외(?:\\s*해\\s*(?:줘|주세요)|하고)?|말고|별로)`,'g'),(_,list,word)=>{
       for (const [cat] of [...wordsIn(list),[category,word]]) {
         patch.excluded_categories=unique([...(patch.excluded_categories??state.excluded_categories),cat]);
         patch.preferences=(patch.preferences??state.preferences).filter(x=>x!==`category:${cat}`&&!(cat==='coffee_tea'&&['type:tea','type:coffee'].includes(x)));
@@ -264,7 +295,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   take(/배송일\s*조건\s*취소/g,()=>{patch.delivery_by=null;});
   // Only recognized filler may disappear. Unconsumed text triggers the LLM/clarification route.
   take(/선물(?:을)?\s*(?:주|드리)(?:려고\s*해(?:요)?|고\s*싶어(?:요)?)(?=$|[\s,.!?])/g);
-  rest=rest.replace(/(?:줄|드릴|할)\s*(?:거야|거예요|거에요|건데|게요)|안쪽(?:으로)?|안으로|내로|미만|정도|해\s*주세요|(?:(?:드릴|줄|드리는|주는)\s+)?선물(?:을|로)?|추천해주세요|추천해줘|추천|골라줘|찾아줘|상품|예산(?:은|이)?|이하|이내|상한|으로|에게|한테|께|그리고|해줘|주세요|해주세요|변경(?:해\s*(?:줘|주세요))?|(?:바꿔|줄여|낮춰|올려|늘려|맞춰)\s*(?:줘|주세요)|수정|까지|부탁(?:해요|해|드려요|드립니다)|(?:사려|하려|드리려|주려)(?:고|는데)|찾고\s*있어|찾는\s*중|고민\s*중|뭐가\s*좋을까|뭐\s*사지|어떤\s*게\s*좋을까|해\s*줘|요/g,'').replace(/[\s,.!?~]/g,'');
+  rest=rest.replace(/(?:줄|드릴|할)\s*(?:거야|거예요|거에요|건데|게요)|안쪽(?:으로)?|안으로|내로|미만|정도|해\s*주세요|(?:(?:드릴|줄|드리는|주는)\s+)?선물(?:을|로)?|추천해주세요|추천해줘|추천|골라줘|찾아줘|상품|예산(?:은|이)?|이하(?:로)?|이내(?:로)?|상한|으로|에게|한테|께|그리고|해줘|주세요|해주세요|변경(?:해\s*(?:줘|주세요))?|(?:바꿔|줄여|낮춰|올려|늘려|맞춰)\s*(?:줘|주세요)|수정|까지|부탁(?:해요|해|드려요|드립니다)|(?:사려|하려|드리려|주려)(?:고|는데)|찾고\s*있어|찾는\s*중|고민\s*중|뭐가\s*좋을까|뭐\s*사지|어떤\s*게\s*좋을까|해\s*줘|요/g,'').replace(/[\s,.!?~]/g,'');
   // Words that carry no condition once the rest was understood: activity verbs after a product word
   // ("골프 치세요"), plain affect adjectives ("귀여운 인형") and soft endings ("6만원까지 괜찮아").
   if (Object.keys(patch).length) rest=rest.replace(/치세|치셔|치시고|들으세|들으셔|귀여운|예쁜|이쁜|멋진|올려서|늘려서|낮춰서|줄여서|괜찮아|괜찮|돼|보고싶어|하고싶어|싶어|바꿀게|할게|다시|해줘|하세|하셔|(?:바꿔|낮춰|줄여|올려|늘려|골라봐)(?=$|[\s,.!?])|다른(?:거|것|걸|상품|제품)(?:로|으로)?/g,'');
@@ -281,7 +312,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   }
   const excluded=patch.excluded_categories??state.excluded_categories;
   if ((patch.preferences??[]).some(x=>x.startsWith('category:')&&excluded.includes(x.slice(9)))) return question('선호 상품군과 제외 상품군이 겹쳐요. 적용할 조건을 확인해 주세요.');
-  return {patch,questions:followUps,unresolved:false,route:'rules',...(limitations.length?{limitations:unique(limitations)}:{})};
+  return {patch,questions:followUps,unresolved:false,route:'rules',...(limitations.length?{limitations:unique(limitations)}:{}),...(ageProfile?{ageProfile}:{})};
 }
 
 export function classifyIntent(text, state) {

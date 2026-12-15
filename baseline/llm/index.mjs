@@ -11,6 +11,12 @@ export function completionUrl(baseUrl,chatPath='chat/completions') {
   if (!['chat/completions','v1/chat/completions'].includes(path)) throw new LlmError('configuration');
   return `${url.href.replace(/\/$/,'')}/${path}`;
 }
+function validMessageContent({ role, content }) {
+  if (typeof content === 'string') return true;
+  return role === 'user' && Array.isArray(content) && content.length > 0 && content.every(part =>
+    part?.type === 'text' ? typeof part.text === 'string' :
+      part?.type === 'image_url' && typeof part.image_url?.url === 'string' && part.image_url.url.startsWith('data:image/jpeg;base64,'));
+}
 export function createLlmClient({
   apiKey,model='deepseek-v4-flash',baseUrl='https://llm.ai.hy.miwork.ai',chatPath='chat/completions',
   fetcher=fetch,timeoutMs=18000,onUsage,
@@ -21,7 +27,7 @@ export function createLlmClient({
   const configured=typeof apiKey==='string'&&Boolean(apiKey.trim());
   async function complete({messages,responseFormat='text',schema,schemaName='response',temperature=0,maxTokens=1600,signal,reasoningEffort,reasoningEnabled}={}) {
     if (!configured) throw new LlmError('configuration');
-    if (!Array.isArray(messages)||!messages.length||messages.length>100||messages.some(m=>!m||!['system','user','assistant'].includes(m.role)||typeof m.content!=='string')||!['text','json_object','json_schema'].includes(responseFormat)||!Number.isFinite(temperature)||temperature<0||temperature>2||!Number.isSafeInteger(maxTokens)||maxTokens<1||maxTokens>100000) throw new LlmError('invalid_request');
+    if (!Array.isArray(messages)||!messages.length||messages.length>100||messages.some(m=>!m||!['system','user','assistant'].includes(m.role)||!validMessageContent(m))||!['text','json_object','json_schema'].includes(responseFormat)||!Number.isFinite(temperature)||temperature<0||temperature>2||!Number.isSafeInteger(maxTokens)||maxTokens<1||maxTokens>100000) throw new LlmError('invalid_request');
     if(reasoningEnabled!==undefined&&typeof reasoningEnabled!=='boolean')throw new LlmError('invalid_request');
     if(reasoningEffort!==undefined&&!['none','minimal','low','medium','high','xhigh','max'].includes(reasoningEffort))throw new LlmError('invalid_request');
     if (responseFormat==='json_schema'&&(!schema||typeof schema!=='object'||Array.isArray(schema)||typeof schemaName!=='string'||! /^[A-Za-z0-9_-]{1,64}$/.test(schemaName))) throw new LlmError('invalid_request');

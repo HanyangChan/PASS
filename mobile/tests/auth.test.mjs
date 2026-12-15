@@ -14,6 +14,13 @@ test('missing config stays guest and secret/admin keys cannot configure a client
   await assert.rejects(service.signIn('test@example.com','password'), /연결/);
 });
 
+test('the demo identity can be restored without a Supabase session', async () => {
+  const account = { id: '942123e8-ced0-44df-baf9-6015c46f74d1', isDemo: true };
+  const service = createAuthService(null, async () => account);
+  assert.equal(await service.restore(), account);
+  assert.equal(service.configured, false);
+});
+
 test('real SDK login uses the password endpoint, emits identity and supports local logout', async t => {
   const calls = [], users = [];
   const client = createClient('https://test.supabase.co', 'sb_publishable_test', {

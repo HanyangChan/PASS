@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Text } from './Typography';
+import { ChevronRight } from 'lucide-react-native';
 import { colors as c, fonts } from './theme';
 import type { PastChat } from './chatHistory';
+import { isDemoChatExample } from './demoChatHistory';
 
 const date = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 
@@ -62,13 +64,20 @@ export function PastChats({ chats, feedbackEnabled, feedbackToggleDisabled, onFe
       {chats.length === 0 && <Text style={st.muted}>새 대화를 시작하면 지금 대화가 여기에 남아요.</Text>}
       {chats.map(chat => {
         const up = chat.feedback.filter(f => f.helpful).length, down = chat.feedback.length - up;
+        const example = isDemoChatExample(chat.id);
+        const recipients = chat.recipients.map(name => name === '직장동료' ? '직장 동료' : name);
+        const metadata = [date(chat.at), recipients.join(' · '), chat.feedback.length ? `👍 ${up} · 👎 ${down}` : ''].filter(Boolean).join(' · ');
         return (
           <View key={chat.id} style={st.box}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`${chat.title} 이어서 대화`} disabled={busy || opening !== null} onPress={() => void resume(chat)}>
-              <Text style={st.line} numberOfLines={1}>{opening === chat.id ? '대화 불러오는 중…' : chat.title}</Text>
-              <Text style={st.muted}>{[date(chat.at), chat.recipients.join('·'), `👍 ${up} · 👎 ${down}`].filter(Boolean).join(' · ')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${chat.title} 이어서 대화`} disabled={busy || opening !== null} onPress={() => void resume(chat)} style={st.chatRow}>
+              <View style={st.chatText}>
+                {example && <Text style={st.exampleLabel}>시연 대화</Text>}
+                <Text style={st.line} numberOfLines={2}>{opening === chat.id ? '대화 불러오는 중…' : chat.title}</Text>
+                <Text style={st.muted}>{metadata}</Text>
+              </View>
+              <ChevronRight size={18} color={c.muted} />
             </Pressable>
-            {remove && (deletion?.id === chat.id ? (
+            {remove && !example && (deletion?.id === chat.id ? (
               <View style={st.body}>
                 <Text style={st.muted}>{deletion.error ?? '이 대화를 삭제할까요?'}</Text>
                 <Pressable accessibilityRole="button" disabled={deletion.pending} onPress={() => void confirmRemoval(chat.id)}>
@@ -97,7 +106,10 @@ const st = StyleSheet.create({
   feedbackTitle: { marginTop: 0, flexShrink: 1 },
   title: { fontFamily: fonts.bold, fontSize: 17, lineHeight: 24, color: c.text },
   historyTitle: { marginTop: 12, marginBottom: 2 },
-  box: { backgroundColor: c.background, borderRadius: 14, padding: 16, gap: 6 },
+  box: { backgroundColor: c.white, borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 16, gap: 6 },
+  chatRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  chatText: { flex: 1, minWidth: 0, gap: 3 },
+  exampleLabel: { color: c.primary, fontFamily: fonts.medium, fontSize: 12, lineHeight: 18 },
   line: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 22, color: c.text },
   muted: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 20, color: c.muted },
   body: { marginTop: 8, gap: 6 },

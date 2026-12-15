@@ -37,6 +37,12 @@ test('sortByUpcoming and upcomingWithin order by days remaining and respect the 
   assert.deepEqual(upcomingWithin(events, 7, today).map(e => e.id), ['today', 'soon']);
 });
 
+test('the next 30 days omit yesterday’s occurrence and include dates across the new year', () => {
+  const today = new Date(2026, 11, 13, 18);
+  const events = [event('yesterday', '12-12'), event('today', '12-13'), event('new-year', '01-01'), event('outside', '01-13')];
+  assert.deepEqual(upcomingWithin(events, 30, today).map(e => e.id), ['today', 'new-year']);
+});
+
 test('calendarRepository persists events and restores them with decodeCalendarEvents', async () => {
   const store = new Map();
   const repo = createCalendarRepository({

@@ -1,10 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Typography';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2, X } from 'lucide-react-native';
 import { Chip } from './components';
 import { calendarEventKinds, type CalendarEvent, type CalendarEventKind } from './domain';
-import { daysUntil, isValidMonthDay, nextOccurrence, sortByUpcoming } from './services/calendarDates';
+import { daysUntil, isValidMonthDay, nextOccurrence, upcomingWithin } from './services/calendarDates';
 import { colors as c, fonts as f, mobileWebMaxWidth } from './theme';
 import { sheetStyles } from './sheetStyles';
 
@@ -17,6 +17,7 @@ export const ddayLabel = (days: number) => days === 0 ? 'D-day' : `D-${days}`;
 const pad = (value: number) => String(value).padStart(2, '0');
 const monthDay = (date: Date) => `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+const upcomingDays = 30;
 
 type Props = {
   events: CalendarEvent[];
@@ -38,22 +39,28 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
   const [kind, setKind] = useState<CalendarEventKind>('birthday');
   const [formError, setFormError] = useState('');
   const [removeId, setRemoveId] = useState<string | null>(null);
-  const today = new Date();
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const nextDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    const timer = setTimeout(() => setToday(new Date()), Math.max(0, nextDay.getTime() - Date.now()));
+    return () => clearTimeout(timer);
+  }, [today]);
   const year = selected.getFullYear();
   const monthIndex = selected.getMonth();
   const selectedKey = monthDay(selected);
+  const selectedIsPast = selected < new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const currentMonth = today.getFullYear() === year && today.getMonth() === monthIndex;
   const firstWeekday = new Date(year, monthIndex, 1).getDay();
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
-  const sorted = sortByUpcoming(events, today);
+  const upcoming = upcomingWithin(events, upcomingDays, today);
   const byDate = new Map<string, CalendarEvent[]>();
-  for (const event of sorted) {
+  for (const event of events) {
     const matching = byDate.get(event.date) ?? [];
     matching.push(event);
     byDate.set(event.date, matching);
   }
   const selectedEvents = byDate.get(selectedKey) ?? [];
-  const monthCount = sorted.filter(event => {
+  const monthCount = events.filter(event => {
     const [eventMonth, eventDay] = event.date.split('-').map(Number);
     return eventMonth === monthIndex + 1 && eventDay <= lastDay;
   }).length;
@@ -177,7 +184,7 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
             <View style={s.eventIcon}><Text style={s.emoji}>{eventKindMeta[event.kind].emoji}</Text></View>
             <View style={s.flex}>
               <Text style={s.eventName}>{event.title}</Text>
-              <Text style={s.caption}>{eventKindMeta[event.kind].label} · 매년 반복</Text>
+              <Text style={s.caption}>{eventKindMeta[event.kind].label} · 매년 반복{selectedIsPast ? ' · 지난 일정' : ''}</Text>
             </View>
             {removeId === event.id ? (
               <>
@@ -217,19 +224,20 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
         )}
       </View>
 
-      {!!sorted.length && (
+      {ready && (
         <View style={s.section}>
           <View style={s.heading}>
             <Text accessibilityRole="header" style={[s.sectionTitle, s.flex]}>다가오는 일정</Text>
-            <Text style={s.caption}>전체 {sorted.length}개</Text>
+            <Text style={s.caption}>앞으로 {upcomingDays}일</Text>
           </View>
           <View style={s.agenda}>
-            {sorted.map(event => {
+            {!upcoming.length && <Text style={s.subtitle}>다가오는 일정이 없어요.</Text>}
+            {upcoming.map(event => {
               const next = nextOccurrence(event.date, today);
               return (
                 <View key={event.id} style={s.agendaItem}>
                   <Pressable accessibilityRole="button" onPress={() => { selectDate(next); scrollRef.current?.scrollTo({ y: 0, animated: true }); }} style={s.agendaRow}>
-                    <Text style={s.agendaDate}>{next.getMonth() + 1}.{pad(next.getDate())}</Text>
+                    <Text style={s.agendaDate}>{next.getFullYear() !== today.getFullYear() ? `${next.getFullYear()}.` : ''}{next.getMonth() + 1}.{pad(next.getDate())}</Text>
                     <Text style={[s.eventName, s.flex]}>{event.title}</Text>
                     <Text style={s.dday}>{ddayLabel(daysUntil(event.date, today))}</Text>
                     <ChevronRight size={15} color={c.muted} />

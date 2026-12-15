@@ -5,6 +5,7 @@ import { Text } from './Typography';
 import { colors as c, fonts as f } from './theme';
 import { activeFacts, personNamed, type Personalization } from './services/personalization';
 import { conditionLabel } from './services/conditionLabels';
+import { isSharedMemoryId } from './services/sharedMemory';
 import { confidence } from '../../lib/memory.mjs';
 import type { Conditions } from './domain';
 
@@ -31,7 +32,7 @@ export function memoryNotes(data: Personalization, conditions: Conditions, items
       : fact.kind === 'excluded_category' ? `${label} 제외`
       : fact.kind === 'preference' && fact.value.startsWith('category:') ? `${label} 좋아함`
       : label;
-    return `${detail} · ${SOURCE[fact.source_type]}`;
+    return `${detail} · ${isSharedMemoryId(fact.id) ? '공통 기본 정보' : SOURCE[fact.source_type]}`;
   });
 }
 

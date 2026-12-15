@@ -6,6 +6,25 @@ Expo / React Native 기반 iOS·Android 선물 추천 앱입니다. 웹에서도
 
 [실행 가이드](docs/getting-started.md) · [프로젝트 구조](docs/project-structure.md) · [배포 가이드](docs/deployment.md)
 
+## VibeHub에서 실행
+
+VibeHub 배포용 Node.js 서버는 Expo 웹 페이지와 추천 API를 같은 주소에서 제공합니다. VibeHub의 `PORT`를 사용하며 `GET /healthz`는 프로세스 상태를, `GET /health`는 추천 API의 카탈로그 상태를 확인합니다.
+
+```sh
+npm ci
+npm --prefix mobile ci --legacy-peer-deps
+npm --prefix baseline/agents/d-langgraph ci
+npm run build
+npm run build:demo
+./entrypoint.sh
+```
+
+로그인, 사용자 데이터 및 기본 상품 카탈로그는 PASS의 기존 Supabase 프로젝트를 사용합니다. 다른 Supabase 프로젝트를 사용하려면 `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`를 VibeHub 앱 설정의 환경변수에 함께 입력합니다. 연결된 `pass-db`는 PostgreSQL 접속 정보를 제공하므로 Supabase Auth 및 데이터 API 이전에는 별도 설계와 데이터 이전이 필요합니다. VibeHub에서 PASS의 AI Agent 접근을 승인한 후 재배포하면 서버가 자동 주입된 `MINIAPP_LLM_BASE_URL`과 `MINIAPP_LLM_API_KEY`를 함께 읽습니다. 기본 모델은 `gpt-5.6-luna`이고 `LLM_MODEL`로 바꿀 수 있습니다. 공급자·주소·키를 직접 설정한 경우에는 해당 설정을 사용합니다.
+
+기존 Worker의 요청 제한은 Node.js 프로세스 단위로 적용됩니다. IP 제한은 소켓 주소를 사용하므로 공유 프록시를 경유하는 배포에서는 해당 프록시 단위로 집계될 수 있습니다.
+
+초대 링크로 여는 `/demo`는 브라우저마다 시연 계정을 만들고 개인 기록을 브라우저에 저장합니다. 지난 대화 3개와 공통 기억·선물 기록은 새 시연 계정에도 표시됩니다. 시연 추천은 같은 주소의 `/api/demo/chat`에서 VibeHub 관리형 모델을 사용합니다. 전용 로컬 환경에서는 `PASS_LOCAL_DEMO=1 ./entrypoint.sh`로 초대 링크 없이 시연할 수 있습니다.
+
 ## 아키텍처
 
 PASS 앱은 A(규칙 우선), B(풀 에이전트), C(피드백 에이전트)를 같은 채팅 API에서 선택한다. 아래는 영문 Amazon 상품 30만 개 벤치마크에 사용한 구현이다. 최신 조회·후보 표시·재검색 경로의 소스는 벤치마크 브랜치에 있다. [실험 코드와 결과](https://github.com/HanyangChan/PASS/blob/edaf87345b270bde95ae056b82e81ad1e1e74918/README.md#실험-방법) · [운영 구조와 배포 설정](docs/architecture.md)
