@@ -60,6 +60,90 @@ test('two-review mode rechecks a rejected revision, not a passing first action',
  assert.equal(normal.routing.llmCalls,4);assert.ok(normal.routing.feedback.reviews.every(r=>r.round===1));
 });
 
+test('the second and third prompts use diagnosed failures to recover a compound request', async () => {
+ const session = ready();
+ session.state.excluded_categories = ['food'];
+ const broad = { action: 'clarify', question: '어떤 요청인지 더 구체적으로 알려주세요.' };
+ const partial = { action: 'update_conditions', patch: { occasion: '합격', budget: { amount_krw: 70000 } } };
+ const corrected = { ...partial, patch: { ...partial.patch, excluded_categories: ['food', 'toy'] } };
+ const calls = [];
+ const responses = [broad, pass, partial, revise('missing_constraint', 'The user also excluded toys. Preserve the food exclusion.'), corrected, finish, pass];
+ const agent = createAgent({
+   maxReviews: 2,
+   env: { LLM_PROVIDER: 'openai-compatible', LLM_BASE_URL: 'https://llm.example/v1', LLM_API_KEY: 'fixture' },
+   fetcher: async (_url, options) => {
+     const { messages } = JSON.parse(options.body);
+     calls.push({ system: messages[0].content, input: JSON.parse(messages[1].content) });
+     assert.ok(responses.length);
+     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(responses.shift()) } }] });
+   },
+ });
+ const out = await run(agent, {
+   session,
+   request: { kind: 'message', text: '자격시험에 합격하셔서 7만 원까지 보고 있어. 장난감은 질색이라 빼고, 평소 취향은 잘 모르겠어.', expectedVersion: 0 },
+ });
+ assert.equal(out.kind, 'recommendation');
+ assert.equal(out.routing.llmCalls, 7);
+ assert.equal(out.routing.feedback.revisions, 2);
+ assert.equal(out.routing.toolCalls, 1);
+ assert.deepEqual(out.session.state, {
+   ...session.state, occasion: '합격', budget: { ...session.state.budget, amount_krw: 70000 },
+   excluded_categories: ['food', 'toy'],
+ });
+ assert.match(calls[0].system, /Attempt 1.*direct interpretation/);
+ assert.match(calls[1].system, /First review.*concrete diagnosis/);
+ assert.match(calls[2].system, /Attempt 2.*split the request/);
+ assert.deepEqual(calls[2].input.previousAction, broad);
+ assert.deepEqual(calls[2].input.validationFeedback.issues, ['unnecessary_question']);
+ assert.match(calls[3].system, /Second review.*independently reconstruct/);
+ assert.deepEqual(calls[3].input.earlierAttempts.map(step => step.action), [broad]);
+ assert.match(calls[4].system, /Attempt 3.*reconstruct from evidence/);
+ assert.deepEqual(calls[4].input.earlierAttempts.map(step => step.action), [broad, partial]);
+ assert.match(calls[4].input.validationFeedback.feedback, /excluded toys/);
+ assert.equal(calls[4].input.state.budget.amount_krw, 50000);
+ assert.match(calls[5].system, /Attempt 1/);
+ assert.equal(calls[5].input.earlierAttempts, undefined);
+ assert.doesNotMatch(JSON.stringify(out.routing), /excluded toys|어떤 요청인지/);
+});
+
+test('a required ambiguity ends with one specific question and leaves the confirmed conditions intact', async () => {
+ const ambiguous = { action: 'clarify', question: '말씀하신 내용을 다시 알려주세요.' };
+ const specific = { action: 'clarify', question: '알레르기가 있는 받는 분이 두 분 중 누구인가요?' };
+ const out = await run(createAgent({
+   maxReviews: 2, actor: seq([ambiguous, ambiguous, specific]), reviewer: seq([pass, pass]),
+ }), { request: { kind: 'message', text: '어머니 선물인데 두 분 중 한 분만 알레르기가 있어.', expectedVersion: 0 } });
+ assert.equal(out.question, specific.question);
+ assert.deepEqual(out.session, ready());
+ assert.equal(out.routing.toolCalls, 0);
+ assert.equal(out.routing.feedback.revisions, 2);
+});
+
+test('a third generic question falls back without applying rejected changes', async () => {
+ const broad = { action: 'clarify', question: '요청을 다시 알려주세요.' };
+ const reject = revise('invalid_value', 'The proposed date does not exist.');
+ const out = await run(createAgent({
+   maxReviews: 2,
+   actor: seq([{ action: 'update_conditions', patch: { delivery_by: '2026-02-30' } }, broad, broad]),
+   reviewer: seq([reject, pass]),
+ }));
+ assert.equal(out.kind, 'question');
+ assert.notEqual(out.question, broad.question);
+ assert.equal(out.routing.llmCalls, 5);
+ assert.deepEqual(out.session, ready());
+});
+
+test('a final revision cannot execute a previously rejected mutation by reordering its fields', async () => {
+ const patch = { action: 'update_conditions', patch: { preferences: ['category:toy'], budget: { amount_krw: 70000 } } };
+ const out = await run(createAgent({
+   maxReviews: 2,
+   actor: seq([patch, patch, { action: 'update_conditions', patch: { budget: { amount_krw: 70000 }, preferences: ['category:toy'] } }]),
+   reviewer: async () => revise('ownership', 'The giver mentioned their own taste.'),
+ }));
+ assert.equal(out.kind, 'question');
+ assert.equal(out.routing.toolCalls, 0);
+ assert.deepEqual(out.session, ready());
+});
+
 test('shared actual-call budget rolls back rather than executing an unreviewed initial action',async()=>{
  const out=await run(createAgent({maxCalls:1,actor:seq([{action:'update_conditions',patch:{budget:{amount_krw:70000}}}]),reviewer:async()=>{throw Error('unexpected');}}));
  assert.equal(out.routing.llmCalls,1);assert.equal(out.routing.feedback.limitReached,true);assert.deepEqual(out.session,ready());assert.equal(out.kind,'question');

@@ -3,6 +3,7 @@ import {FRAGRANCE_TAG,FRAGRANCE_NOTICE,isFragranceProduct} from './fragrance.mjs
 import {recipientCategories,recipientGender,recipientAge} from './catalog.mjs';
 import {isGiftSet,typeScore,giftFit,genderMismatch,looksSweet,ageMismatch,occasionFit,occasionClash,recipientGiftFit,matchesRequestedGift} from './ranking.mjs';
 import {contextualFeedbackWeights} from './feedback.mjs';
+import {LOTION_EXCLUSION,isLotionProduct,excludedItemTerms,excludesNamedItem} from './product-exclusions.mjs';
 export const initial=()=>({occasion:null,recipients:[],quantity:null,same_product:null,budget:{amount_krw:null,scope:null,shipping_included:null},preferences:[],excluded_categories:[],excluded_ingredients:[],brand:null,delivery_by:null,packaging:null});
 export function apply(state,patch){const next=structuredClone(state); for(const [k,v] of Object.entries(patch))next[k]=k==='budget'?{...next[k],...v}:v;return next}
 export function differences(a,b,path=''){return Object.keys(b).flatMap(k=>{const p=path?`${path}.${k}`:k;return b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])?differences(a[k],b[k],p):JSON.stringify(a[k])!==JSON.stringify(b[k])?[{field:p,before:a[k],after:b[k]}]:[]})}
@@ -16,6 +17,7 @@ export const ALLERGY_NOTICE='상품명 기준으로 알레르기 성분을 추�
 export const morePopular=(a,b)=>a.popularity-b.popularity||(a.rating_count||0)-(b.rating_count||0);
 // giftAware: recipient profiles, gender-labelled items filtered, gift sets up and pantry/device parts down.
 export const APP_RANKING = Object.freeze({ preferBudgetRange: true, preferHolidaySets: true, giftAware: true, contextualFeedback: true, strictGiftPreferences: true });
+const practicalGiftCategories = new Set(['kitchen','stationery','personal_care','digital']);
 // Card feedback (👍/👎 on recommended products): each category moves by likes − dislikes, capped at ±2,
 // and a product marked unhelpful sinks by 5 so it is not offered again. Filters and budget still apply first.
 export function feedbackWeights(products, feedback) {
@@ -44,6 +46,7 @@ export function rankProducts(products, s, { preferBudgetRange = false, preferHol
  const cap=s.budget.amount_krw;
  const preferredMinimum=preferBudgetRange&&cap!==null?Math.ceil(cap*2/3):null;
  const holiday=preferHolidaySets&&/^(명절|설날|추석|한가위|설)$/.test(s.occasion??'');
+ const excludedItems=excludedItemTerms(s.preferences);
  const ranked=[];
  for (const product of products) {
   if(strictGiftPreferences&&!matchesRequestedGift(product,s))continue;
@@ -54,6 +57,8 @@ export function rankProducts(products, s, { preferBudgetRange = false, preferHol
    || !(product.stock_sets>=quantity)
    || (product.allergens_declared??[]).some(allergen=>s.excluded_ingredients.includes(allergen))
    || (s.preferences.includes(FRAGRANCE_TAG) && isFragranceProduct(product))
+   || (s.preferences.includes(LOTION_EXCLUSION) && isLotionProduct(product))
+   || excludesNamedItem(product,excludedItems)
    || (s.preferences.includes('avoid_wine') && product.category==='liquor' && /와인|포도주|\bwine\b/i.test(`${product.name} ${product.name_en??''}`))
    || genderMismatch(product,gender)
    || ageMismatch(product,age)
@@ -65,6 +70,7 @@ export function rankProducts(products, s, { preferBudgetRange = false, preferHol
   const feedbackScore=contextualFeedback?(scopedWeights.get(product.id)??0):useFeedback?(learned.categories[product.category]??0)+(learned.disliked.has(product.id)?-5:0):0;
   const explicitScore=(contextualFeedback?0:feedbackScore)+typeScore(product,s)+s.preferences.reduce((score,preference)=>{
    if (preference===`category:${product.category}`) return score+3;
+   if (preference==='practical' && practicalGiftCategories.has(product.category)) return score+2;
    // "단 거 싫어하셔" means avoid sweets, not "give groceries": the app ranking only sinks sweet items.
    if (giftAware && ['unsweetened','less_sweet'].includes(preference)) return score-(looksSweet(product)?2:0);
    if (preference==='unsweetened' && product.sweetness==='unsweetened') return score+2;

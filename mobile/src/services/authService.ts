@@ -1,6 +1,7 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-export type AuthUser = Pick<User, 'id' | 'email'>;
+export type AuthUser = Pick<User, 'id' | 'email'> & { isDemo?: boolean };
 const identity = (user: User | null): AuthUser | null => user ? { id: user.id, email: user.email } : null;
+export const accountLabel = (user: AuthUser | null) => user?.isDemo ? `시연 계정 · ${user.id.slice(0, 8)}` : user?.email;
 export function authErrorMessage(error: unknown) {
   const code = (error as { code?: string })?.code;
   if (code === 'invalid_credentials') return '이메일 또는 비밀번호를 확인해주세요.';
@@ -10,7 +11,7 @@ export function authErrorMessage(error: unknown) {
   if (code === 'weak_password') return '더 안전한 비밀번호를 사용해주세요.';
   return '계정 요청을 처리하지 못했어요. 연결을 확인하고 다시 시도해주세요.';
 }
-export function createAuthService(client: SupabaseClient | null) {
+export function createAuthService(client: SupabaseClient | null, restoreDemo?: () => Promise<AuthUser>) {
   const requireClient = () => {
     if (!client) throw new Error('로그인 서비스가 아직 연결되지 않았어요. 게스트로 이용할 수 있어요.');
     return client;
@@ -18,6 +19,7 @@ export function createAuthService(client: SupabaseClient | null) {
   return {
     configured: client !== null,
     async restore() {
+      if (restoreDemo) return restoreDemo();
       if (!client) return null;
       const { data, error } = await client.auth.getSession();
       if (error) throw error;

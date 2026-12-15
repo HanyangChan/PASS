@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { randomUUID } from 'expo-crypto';
+import { recordStorage } from './services/recordStorage';
+import { randomUUID } from './randomId';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,13 +16,14 @@ import { useAuth } from './auth/AuthProvider';
 import { supabase } from './auth/client';
 import { createCloudPreparedGiftRepository, createLocalPreparedGiftRepository, mergePreparedGifts, type PreparedGiftRecord } from './services/preparedGiftRepository';
 import { AuthPanel } from './auth/AuthPanel';
-import { authErrorMessage } from './services/authService';
+import { accountLabel, authErrorMessage } from './services/authService';
+import { sharedCoworkerGift } from './services/sharedMemory';
 const exampleGift = giftFromProduct(birthdayGiftHistory.product);
 const PrototypeContext = createContext<ReturnType<typeof usePrototypeState> | null>(null);
 function usePrototypeState(owner: string | undefined, ready: boolean) {
   const repository = useMemo(() => owner && supabase
     ? createCloudPreparedGiftRepository(supabase, owner)
-    : createLocalPreparedGiftRepository(AsyncStorage), [owner]);
+    : createLocalPreparedGiftRepository(recordStorage), [owner]);
   const [prepared, setPrepared] = useState<PreparedGiftRecord[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -55,7 +56,7 @@ function PreparedGiftProvider({ children, owner, ready }: { children: React.Reac
 }
 export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth();
-  return <PreparedGiftProvider key={user?.id ?? 'guest'} owner={user?.id} ready={ready}>{children}</PreparedGiftProvider>;
+  return <PreparedGiftProvider key={user?.id ?? 'guest'} owner={user?.isDemo ? undefined : user?.id} ready={ready}>{children}</PreparedGiftProvider>;
 }
 export function usePrototype() {
   const state = useContext(PrototypeContext);
@@ -121,10 +122,10 @@ export function PrototypePage({ kind }: { kind: 'login' | 'account' | 'confirm' 
     <View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="이전 화면" onPress={back} style={s.icon}><ArrowLeft size={22} color={c.text}/></Pressable><Text style={s.title}>{kind === 'login' ? '로그인' : kind === 'account' ? '계정과 선물 기록' : kind === 'confirm' ? '선물 확인' : '선물 준비 완료'}</Text></View>
     <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       {kind === 'login' ? <>
-        <AuthPanel/>
+        {user?.isDemo ? <Action label="시연 계정 보기" onPress={() => router.replace('/account')} /> : <AuthPanel/>}
       </> : kind === 'account' ? <>
-        <Text style={s.title}>{user?.email ?? '로그인 없이 이용 중'}</Text>
-        <Text style={s.label}>선물 기록{loadState === 'ready' ? ` ${prepared.length + Number(loggedIn)}개` : ''}</Text>
+        <Text style={s.title}>{accountLabel(user) ?? '로그인 없이 이용 중'}</Text>
+        <Text style={s.label}>선물 기록{loadState === 'ready' ? ` ${prepared.length + (loggedIn ? 2 : 0)}개` : ''}</Text>
         {loggedIn && (
           <View style={s.product}>
             <GiftImage gift={exampleGift} />
@@ -132,6 +133,16 @@ export function PrototypePage({ kind }: { kind: 'login' | 'account' | 'confirm' 
               <Text style={s.label}>{exampleGift.name}</Text>
               <Text style={s.note}>작년 · {birthdayGiftHistory.recipient}에게 준 {birthdayGiftHistory.occasion} 선물</Text>
               <Text style={s.note}>{won(exampleGift.price)}</Text>
+            </View>
+          </View>
+        )}
+        {loggedIn && (
+          <View style={s.product}>
+            <GiftImage gift={sharedCoworkerGift.snapshot} />
+            <View style={s.flex}>
+              <Text style={s.label}>{sharedCoworkerGift.snapshot.name}</Text>
+              <Text style={s.note}>{sharedCoworkerGift.recipient}에게 준 {sharedCoworkerGift.occasion} 선물 · 공통 기록</Text>
+              <Text style={s.note}>{won(sharedCoworkerGift.snapshot.price)}</Text>
             </View>
           </View>
         )}
@@ -143,7 +154,7 @@ export function PrototypePage({ kind }: { kind: 'login' | 'account' | 'confirm' 
         </>}
         {loadState === 'ready' && !loggedIn && !prepared.length && <Text style={s.note}>선물 준비를 완료하면 여기에 표시돼요.</Text>}
         {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-        <Action label={loggedIn ? '로그아웃' : '로그인하기'} onPress={() => { if (loggedIn) void logout(); else router.push('/login'); }}/>
+        {!user?.isDemo && <Action label={loggedIn ? '로그아웃' : '로그인하기'} onPress={() => { if (loggedIn) void logout(); else router.push('/login'); }}/>}
       </> : !detail ? <><Text style={s.note}>먼저 선물을 선택해주세요.</Text><Action label="선물 찾아보기" onPress={() => router.replace('/ranking')}/></> : kind === 'confirm' ? <>
         <Text style={s.title}>이 선물로 정할까요?</Text>
         <View style={s.product}><GiftImage gift={detail}/><View style={s.flex}><Text style={s.label}>{detail.name}</Text><Text style={s.note}>{detail.category}</Text></View></View>

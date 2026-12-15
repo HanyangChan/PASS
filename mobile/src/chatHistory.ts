@@ -15,6 +15,7 @@ export function decodeHistoryRecommendations(value: unknown): Gift[] {
 
 export type FeedbackSignal = Pick<CardFeedback, 'giftId' | 'helpful' | 'version' | 'kind' | 'context' | 'productKey'> & { at?: string };
 export const historyKey = 'pass.chat-history.v1';
+const activeChatKey = 'pass.active-chat.v1';
 export const HISTORY_LIMIT = 30;
 export const SIGNAL_LIMIT = 200;
 
@@ -74,14 +75,25 @@ export function createHistoryRepository(storage: Storage) {
   async function load() {
     try { return decodeHistory(JSON.parse((await storage.getItem(historyKey)) ?? '[]')); } catch { return []; }
   }
-  const write = (change: (list: PastChat[]) => PastChat[]) => {
-    const task = writes.then(async () => { await storage.setItem(historyKey, JSON.stringify(change(await load()).slice(0, HISTORY_LIMIT))); });
+  const enqueue = (operation: () => Promise<void>) => {
+    const task = writes.then(operation);
     writes = task.catch(() => {});
     return task;
   };
+  const write = (change: (list: PastChat[]) => PastChat[]) =>
+    enqueue(async () => { await storage.setItem(historyKey, JSON.stringify(change(await load()).slice(0, HISTORY_LIMIT))); });
   return {
     load,
+    async loadActive() {
+      const raw = await storage.getItem(activeChatKey);
+      return raw ? decodeHistory([JSON.parse(raw)])[0] ?? null : null;
+    },
+    saveActive(chat: PastChat | null) {
+      const snapshot = JSON.stringify(chat);
+      return enqueue(() => storage.setItem(activeChatKey, snapshot));
+    },
     archive: (chat: PastChat) => write(list => [chat, ...list.filter(c => c.id !== chat.id)]),
+    remove: (id: string) => write(list => list.filter(chat => chat.id !== id)),
     saveFeedback(id: string, feedback: CardFeedback[]) {
       const snapshot = stampConversation(feedback, id);
       return write(list => list.map(chat => chat.id === id ? { ...chat, feedback: snapshot } : chat));

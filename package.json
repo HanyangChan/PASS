@@ -7,12 +7,14 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "start": "node api/vibehub-server.mjs",
     "setup": "npm --prefix mobile ci && npm --prefix api ci && npm --prefix baseline/agents/d-langgraph ci",
     "dev": "npm --prefix mobile start",
     "web": "npm --prefix mobile run web",
     "android": "npm --prefix mobile run android",
     "ios": "npm --prefix mobile run ios",
     "build": "npm --prefix mobile run build:web",
+    "build:demo": "npm --prefix mobile run build:web:demo",
     "lint": "npm --prefix mobile run lint",
     "typecheck": "npm --prefix mobile run typecheck",
     "test:core": "node --experimental-strip-types --test tests/*.test.mjs",
@@ -37,5 +39,8 @@
   },
   "devDependencies": {
     "playwright": "^1.55.0"
+  },
+  "dependencies": {
+    "pg": "8.17.1"
   }
 }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createLocalChatService } from '../src/services/chatService.ts';
 import { createServerChatService } from '../src/services/serverChatService.ts';
 import { createHistoryRepository, decodeHistory, rankingFeedback, historyKey } from '../src/chatHistory.ts';
+import { demoChatHistory, isDemoChatExample } from '../src/demoChatHistory.ts';
 import { cardReason } from '../src/cardReason.ts';
 import { singleInitial } from '../../lib/single-gift.mjs';
 const products = JSON.parse(readFileSync(new URL('../../tests/fixtures/food-demo.json', import.meta.url)));
@@ -23,6 +24,36 @@ test('guest history archives newest first and survives bad data', async () => {
   assert.deepEqual((await repo.load()).map(c => c.id), ['two', 'one']);
   storage.m.set(historyKey, '{broken'); assert.deepEqual(await repo.load(), []);
   assert.deepEqual(decodeHistory([{ id: 1 }, null, 'x']), []);
+});
+
+test('a local active conversation survives a new repository instance and stays separate from archives', async () => {
+  const storage = memory();
+  const repo = createHistoryRepository(storage);
+  const state = { ...singleInitial(), recipients: ['친구'], budget: { amount_krw: 50000, shipping_included: true } };
+  const active = {
+    id: 'active-demo', at: '2026-12-15T00:00:00.000Z', title: '친구 선물', recipients: ['친구'],
+    messages: [{ role: 'user', text: '친구 선물' }], feedback: [], session: { state, issues: [] },
+  };
+  const archived = { ...active, id: 'previous-demo' };
+  await Promise.all([repo.archive(archived), repo.saveActive(active)]);
+  const reopened = createHistoryRepository(storage);
+  assert.deepEqual(await reopened.loadActive(), active);
+  assert.deepEqual(await reopened.load(), [archived]);
+  await Promise.all([reopened.remove(archived.id), reopened.saveActive(null)]);
+  assert.equal(await repo.loadActive(), null);
+  assert.deepEqual(await repo.load(), []);
+});
+
+test('demo previews have distinct ids, valid conditions and suggestions within budget', () => {
+  assert.equal(demoChatHistory.length, 3);
+  assert.equal(new Set(demoChatHistory.map(chat => chat.id)).size, demoChatHistory.length);
+  assert.deepEqual(decodeHistory(demoChatHistory), demoChatHistory);
+  for (const chat of demoChatHistory) {
+    assert.ok(isDemoChatExample(chat.id));
+    assert.deepEqual(chat.recipients, chat.session.state.recipients);
+    assert.equal(chat.session.state.budget.shipping_included, true);
+    assert.ok(chat.recommendations.every(gift => gift.price <= chat.session.state.budget.amount_krw));
+  }
 });
 
 test('legacy feedback does not change guest ranking or claim that it was applied', async () => {

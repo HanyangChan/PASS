@@ -1,6 +1,6 @@
 // Catalog capability checks shared by B execution and C review. No price/ranking rules.
 import { extract } from '../../src/vendor/engine.mjs';
-const scentCategories={beauty:'화장품|뷰티|미용|beauty',makeup:'메이크업|색조|makeup',personal_care:'생활가전|개인위생|퍼스널.?케어|personal_care',decor:'홈데코|장식품|인테리어|decor'};
+const scentCategories={beauty:'화장품|뷰티|미용|beauty',makeup:'메이크업|뷰티|색조|makeup',personal_care:'생활\\s*가전|가전(?:\\s*기기|\\s*제품)?|개인위생|퍼스널.?케어|personal_care',decor:'홈데코|장식품|인테리어|decor'};
 // Gender/age words that describe the current recipient rather than name a different person.
 const PROFILE_WORDS=/^(?:남자|여자|남성|여성|남아|여아)?\s*(?:아이|어린이|아기|청소년|학생|초등학생|중학생|고등학생|대학생|성인|어른|어르신)?$|^(?:남자|여자|남성|여성|남아|여아)$|^\d{1,2}\s*(?:살|세|대)\s*(?:남자|여자|남성|여성)?$/;
 const REPLACE_CUE=/말고|대신|이번엔|이번에는|아니라|바꿔|다른\s*사람/;
@@ -86,7 +86,15 @@ export function verifiedAction(context,action) {
   const kept=context.state.preferences.filter(p=>!kinds.has(p.split(':')[0]));
   return kept.every(p=>next.includes(p))&&next.every(p=>kept.includes(p)||said.includes(p))&&said.every(tag=>next.includes(tag));
 }
+export function optionalOccasionQuestion(question) {
+  if (/중(?:에|에서)?\s*(?:어떤|무슨|어느)|인지.{0,35}인지/.test(question)) return false;
+  return /(?:어떤|무슨|어느)\s*(?:선물\s*)?(?:occasion\b|상황|기념일|계기)|^(?:what(?:'s| is)|which)\s+(?:the\s+)?occasion\b/i.test(question);
+}
+
 export function capabilityIssue(context,action) {
+  if (action.action === 'clarify' && optionalOccasionQuestion(action.question)) {
+    return 'Occasion is optional. Apply any stated occasion and other conditions. Ask only for a required missing condition or to resolve a genuine conflict between stated occasions.';
+  }
   const refinement=recipientRefinementIssue(context,action)??repeatedQuestionIssue(context,action)??needlessRecipientQuestion(context,action)??needlessTasteQuestion(context,action);
   if(refinement)return refinement;
   const userText=[...context.history.filter(m=>m.role==='user').map(m=>m.text),context.text].join('\n');

@@ -5,6 +5,7 @@ import { applyOutcome, AVOID_TAGS, confidence, factsToConditions, mergeFacts, pr
 import { decodeGifts } from '../storage.ts';
 import { extract, initial } from '../../../lib/engine.mjs';
 import { singleInitial } from '../../../lib/single-gift.mjs';
+import { sameGrandchildRelation } from '../../../baseline/agents/a-router/parser.mjs';
 import { conditionValue } from './conditionLabels.ts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CalendarEvent, ChatSession, Conditions, Gift } from '../domain.ts';
@@ -32,6 +33,7 @@ const unique = (values: string[]) => [...new Set(values)];
 const recipientAliases: Record<string, string> = {
   어머니: '어머니', 엄마: '어머니', 아버지: '아버지', 아빠: '아버지',
   부모님: '부모님', 처가: '처가', 교수님: '교수님', '직장 상사': '직장 상사', 친구: '친구',
+  직장동료: '직장동료', '직장 동료': '직장동료', '회사 동료': '직장동료',
   // Listed so "친구" inside them is not read as a second, different person.
   여자친구: '여자친구', 여친: '여자친구', 남자친구: '남자친구', 남친: '남자친구',
 };
@@ -46,7 +48,7 @@ export const canonicalRecipient = (name: string) => recipientAliases[name.trim()
 const canonicalRecipients = (names: string[]) => unique(names.map(canonicalRecipient));
 
 const active = (fact: MemoryFact) => fact.valid_to == null;
-export const personNamed = (data: Personalization, name: string) => data.persons.find(p => p.name === canonicalRecipient(name));
+export const personNamed = (data: Personalization, name: string) => data.persons.find(p => canonicalRecipient(p.name) === canonicalRecipient(name));
 export const activeFacts = (data: Personalization, personId: string) => data.facts.filter(f => f.person_id === personId && active(f));
 function ensurePerson(data: Personalization, name: string, now: string, uuid: Uuid): [Personalization, Person] {
   const existing = personNamed(data, name);
@@ -127,7 +129,9 @@ const categoryKeys: Record<string, string> = { ...Object.fromEntries(Object.entr
 // knows whose taste a phrase is, a whole-message extract does not. It also leaves messages naming several
 // people ("아빠랑 엄마 중에 한 분이…") to the server instead of switching recipients.
 export function personalizeSession(session: ChatSession, data: Personalization, text = '', recipientsOverride?: string[], clientInference = true) {
+  const current = session.state.recipients;
   const found = recipientsInText(text, data.persons.map(p => p.name));
+  if (current.length === 1 && found.length === 1 && sameGrandchildRelation(found[0], current[0])) found[0] = current[0];
   const mentioned = clientInference || found.length <= 1 ? found : [];
   const recipients = canonicalRecipients(recipientsOverride ?? (mentioned.length ? mentioned : session.state.recipients));
   const recall = JSON.stringify(recipients) !== JSON.stringify(canonicalRecipients(session.state.recipients));

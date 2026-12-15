@@ -2,8 +2,9 @@ import { runTurn as coreTurn } from '../../src/index.mjs';
 import { BaselineError, checkedPatch, validateSession, validateCatalog } from '../../src/contracts.mjs';
 import { CATEGORIES, PREFERENCE_TAGS } from '../../src/vendor/catalog.mjs';
 import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
+import { itemExclusionTerm, modelGiftState, retainProductExclusions } from '../../src/vendor/product-exclusions.mjs';
 import { createLlmFromEnv } from '../../llm/index.mjs';
-import { SYSTEM } from './prompts.mjs';
+import { SYSTEM, FULL_CHAT_RETRY } from './prompts.mjs';
 import { capabilityIssue, capabilityFix } from './capabilities.mjs';
 import { tasteQuestionIssue } from './question-policy.mjs';
 
@@ -15,7 +16,7 @@ const terminalTypes = ['result','greeting','thanks','help','acknowledge'];
 function promptState(state) {
   const {quantity,same_product,budget,...rest}=state;
   const {scope,...publicBudget}=budget;
-  return {...structuredClone(rest),budget:structuredClone(publicBudget)};
+  return {...structuredClone(modelGiftState(rest)),budget:structuredClone(publicBudget)};
 }
 function requiredQuestion(state) {
   if(!state.recipients.length)return '받는 사람을 알려주세요.';
@@ -43,7 +44,7 @@ export class FullChatError extends Error {
 function preparePatch(state, patch, userText) {
   if (!keys(patch,['occasion','recipients','budget','preferences','excluded_categories','excluded_ingredients','brand','delivery_by','packaging']) || (patch.budget !== undefined && !keys(patch.budget,['amount_krw','shipping_included']))) throw new BaselineError('invalid_input');
   const candidate=checkedPatch(state,patch);
-  if (candidate.preferences.some(v=>!PREFERENCE_TAGS.includes(v)) || candidate.excluded_categories.some(v=>!CATEGORIES.includes(v)) || candidate.excluded_ingredients.some(v=>!ALLERGEN_NAMES.includes(v)) || ![null,'basic','formal'].includes(candidate.packaging)) throw new BaselineError('invalid_input');
+  if (candidate.preferences.some(v=>!PREFERENCE_TAGS.includes(v)&&!itemExclusionTerm(v)) || candidate.excluded_categories.some(v=>!CATEGORIES.includes(v)) || candidate.excluded_ingredients.some(v=>!ALLERGEN_NAMES.includes(v)) || ![null,'basic','formal'].includes(candidate.packaging)) throw new BaselineError('invalid_input');
   const changedRecipient=patch.recipients?.length && !same(patch.recipients,state.recipients);
   if (userText !== null && !changedRecipient && state.excluded_ingredients.some(v=>!candidate.excluded_ingredients.includes(v))) {
     // Hard exclusions can only be removed through an explicit cancellation in this turn.
@@ -57,7 +58,7 @@ function preparePatch(state, patch, userText) {
     // Match the one-gift host contract, preserving earlier conditions on first identification only.
     return {...(!state.recipients.length?structuredClone(state):{}),...patch,quantity:1,same_product:true,budget:{...(!state.recipients.length?state.budget:{}),...patch.budget,scope:'per_set'}};
   }
-  return patch;
+  return userText === null ? patch : retainProductExclusions(state,patch,userText);
 }
 
 /** B: a single model-driven action/observation loop; no rule intent router or critic. */
@@ -104,7 +105,7 @@ export function createAgent({env={},decide,fetcher=fetch,maxLlmCalls=6,maxToolCa
       let ingredientBlocked=/성분/.test(pendingQuestion);
       const observations=[],seen=new Set();
       // A limit or invalid sequence never commits partially staged changes.
-      const stop=reason=>({session:structuredClone(session),kind:'question',question:'요청을 끝까지 확인하지 못했어요. 조건은 유지했어요. 요청을 나누어 다시 알려주세요.',trace:[],routing:{...routing,route:'limit',stopReason:reason}});
+      const stop=reason=>({session:structuredClone(session),kind:'question',question:FULL_CHAT_RETRY,trace:[],routing:{...routing,route:'limit',stopReason:reason}});
       while (routing.llmCalls < maxLlmCalls) {
         if(controller.signal.aborted) throw new FullChatError('aborted',routing);
         routing.llmCalls++;

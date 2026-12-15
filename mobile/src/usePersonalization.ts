@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { emptyPersonalization, type Personalization, type PersonalizationRepository } from './services/personalization';
+import { withSharedMemory } from './services/sharedMemory';
 
 // Changes run one after another on the latest saved data, so a memory write after a chat turn
 // and a tap in the recipient panel never overwrite each other.
-export function usePersonalization(repository: PersonalizationRepository) {
+export function usePersonalization(repository: PersonalizationRepository, includeShared = false) {
   const [data, setData] = useState(emptyPersonalization);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -38,5 +39,10 @@ export function usePersonalization(repository: PersonalizationRepository) {
     queue.current = task;
     return task;
   }
-  return { data, ready, busy, error, update, current: () => latest.current, retry: () => { setReady(false); setError(''); setAttempt(n => n + 1); } };
+  const visible = useMemo(() => includeShared ? withSharedMemory(data) : data, [data, includeShared]);
+  return {
+    data: visible, ready, busy, error, update,
+    current: () => latest.current && includeShared ? withSharedMemory(latest.current) : latest.current,
+    retry: () => { setReady(false); setError(''); setAttempt(n => n + 1); },
+  };
 }

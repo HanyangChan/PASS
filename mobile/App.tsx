@@ -1,3 +1,4 @@
+import { chatApiUrl, demoInviteRequired, localDemo } from './src/runtimeConfig';
 import React, {
   createContext,
   useContext,
@@ -11,7 +12,6 @@ import { useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Animated,
-  AppState,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -57,8 +57,6 @@ import {
   Settings,
   CircleHelp,
   Star,
-  ThumbsDown,
-  ThumbsUp,
   Calendar as CalendarIcon,
   Clock3,
   Cake,
@@ -79,26 +77,29 @@ import { ChatTools } from './src/ChatTools';
 import { ChoiceSummary, memoryNotes, ThinkingSteps } from './src/ThinkingSteps';
 import { AgentModeControl, AgentModeStatus, AgentModeToggle } from './src/AgentModeControl';
 import { defaultChatAgentMode, type ChatAgentMode } from './src/chatAgentModes';
-import { AttachmentPicker } from './src/AttachmentPicker';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AttachmentPicker, type PhotoAttachment } from './src/AttachmentPicker';
+import { recordStorage } from './src/services/recordStorage';
+import { accountLabel } from './src/services/authService';
 import { memoryContext, personalizeSession, emptyPersonalization, assertSameRecipient, protectRememberedAllergies, rememberTurn, createPersonalizationRepository, createCloudPersonalization } from './src/services/personalization';
 import { usePersonalization } from './src/usePersonalization';
 import { useAuth } from './src/auth/AuthProvider';
 import { categoryNames, Gift, rankingOccasionOptions, rankingRecipientOptions, rankGifts, selectGifts } from './src/catalog';
 import { giftRepository, productRepository, calendarRepository, feedbackRepository, feedbackPreference, historyRepository } from './src/services/localServices';
 import { chatTitle, HISTORY_RECOMMENDATION_LIMIT, rankingFeedback, restoreHistorySession, type FeedbackSignal, type PastChat } from './src/chatHistory';
+import { demoChatHistory, isDemoChatExample } from './src/demoChatHistory';
 import { cardReason } from './src/cardReason';
-import { feedbackContext, productFeedbackKey } from '../lib/feedback.mjs';
 import { PastChats } from './src/PastChats';
 import { PersonalizationPanel } from './src/PersonalizationPanel';
 import { RecentGiftList } from './src/RecentGiftList';
-import { createFeedbackScheduler, stampConversation, toggleFeedback, type CardFeedback } from './src/cardFeedback';
+import { stampConversation, type CardFeedback } from './src/cardFeedback';
 import { createLocalChatService } from './src/services/chatService';
 import { createCloudRecords } from './src/services/cloudRecords';
 import { createSnapshotPersistence } from './src/services/snapshotPersistence';
 import { supabase } from './src/auth/client';
-import { randomUUID } from 'expo-crypto';
-import { createServerChatService, resolveChatUrl, type ServerChatAgentMode } from './src/services/serverChatService';
+import { randomUUID } from './src/randomId';
+import { createDemoChatService, createServerChatService, createStudyChatService, resolveChatUrl, type ServerChatAgentMode } from './src/services/serverChatService';
+import type { StudyChatProps } from './src/survey/RecordingChat';
+import type { StudyTurn } from './src/survey/studyClient';
 import { daysUntil, upcomingWithin } from './src/services/calendarDates';
 import type { ChatSession, ChatMessage, EngineProduct, CalendarEvent, CalendarEventKind } from './src/domain';
 import {
@@ -112,7 +113,8 @@ import {
 } from './src/components';
 let chatConfigurationError = '';
 const chatEndpoint = (() => {
-  try { return resolveChatUrl(process.env.EXPO_PUBLIC_CHAT_API_URL); }
+  if (localDemo) return null;
+  try { return resolveChatUrl(chatApiUrl); }
   catch (error) { chatConfigurationError = (error as Error).message; return null; }
 })();
 type Screen = 'home' | 'chat' | 'ranking' | 'calendar' | 'mypage';
@@ -142,9 +144,9 @@ const homeCategories = [
   { title: '어떤 날', items: [{ label: '생일', Icon: Cake }, { label: '결혼', Icon: Gem }, { label: '졸업', Icon: GraduationCap }, { label: '감사', Icon: HandHeart }] },
 ];
 // Secondary or repeated actions use the soft tone so each view keeps one strong button.
-function Button({ label, onPress, soft = false }: { label: string; onPress: () => void; soft?: boolean }) {
+function Button({ label, onPress, soft = false, disabled = false }: { label: string; onPress: () => void; soft?: boolean; disabled?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[s.button, soft && s.softButton]}>
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button, soft && s.softButton, disabled && s.disabled]}>
       <Text style={[s.buttonText, soft && s.softButtonText]}>{label}</Text>
     </Pressable>
   );
@@ -177,12 +179,14 @@ export function AppContent({
   detailPage = false,
   resultPage = false,
   surveyMode,
+  study,
   initialMyPanel = null,
 }: {
   activeScreen?: Screen;
   detailPage?: boolean;
   resultPage?: boolean;
   surveyMode?: ServerChatAgentMode;
+  study?: StudyChatProps;
   initialMyPanel?: MyPanel | null;
 }) {
   const state = useContext(PassContext);
@@ -222,8 +226,6 @@ export function AppContent({
     sendChat,
     changeChatConditions,
     resetChat,
-    cardFeedback,
-    rateCard,
     pastChats,
     feedbackEnabled,
     feedbackToggleDisabled,
@@ -260,7 +262,6 @@ export function AppContent({
     allRecent,
     setAllRecent,
     chatService,
-    catalogProducts,
     rankingProducts,
     rankingByRecipient,
     popularGifts,
@@ -270,14 +271,21 @@ export function AppContent({
   const router = useRouter();
   const { user } = useAuth();
   const loggedIn = user !== null;
-  const profileCaption = user ? user.email : '로그인하면 다른 기기에서도 볼 수 있어요';
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const profileCaption = user ? accountLabel(user) : '로그인하면 다른 기기에서도 볼 수 있어요';
+  const [photo, setPhoto] = useState<PhotoAttachment | null>(null);
   const [draftFilters, setDraftFilters] = useState(defaultRankingFilters);
   const [composerFocused, setComposerFocused] = useState(false);
   // The mode picker starts folded so the chat has room.
   const [agentPanelOpen, setAgentPanelOpen] = useState(false);
+  const [studyDetail, setStudyDetail] = useState<{ turnId: string | null } | null>(null);
+  const [studyChoice, setStudyChoice] = useState<string | null>(null);
+  const studyTurnId = useRef<string | null>(null);
+  const reportStudyTurn = study ? (event: StudyTurn) => {
+    if (event.outcome === 'ok') studyTurnId.current = event.id;
+    study.record(event);
+  } : undefined;
   const screen = activeScreen ?? baseScreen;
-  const detail = detailPage ? selectedDetail : null;
+  const detail = detailPage || studyDetail ? selectedDetail : null;
   const resultsOpen = resultPage;
   const chatRef = useRef<ScrollView>(null),
     inputRef = useRef<NativeTextInput>(null);
@@ -357,8 +365,13 @@ export function AppContent({
     setAllRecent(false);
   };
   const open = (g: Gift) => {
+    if (study?.ending) return;
     recordGiftView(g);
-    router.push('/gift');
+    if (study) {
+      const turnId = studyTurnId.current;
+      study.record({ id: randomUUID(), kind: 'product_opened', productId: g.id, turnId });
+      setStudyDetail({ turnId });
+    } else router.push('/gift');
   };
   const liked = (g: Gift) => saved.some((p) => p.id === g.id);
   const save = (g: Gift) =>
@@ -377,15 +390,18 @@ export function AppContent({
   const { question, result, comparison } = displayedRecommendation?.view ?? chatService.view(session);
   const toGift = (product: Parameters<typeof chatService.toGift>[0]): Gift =>
     chatService.toGift(product, session.state);
-  const send = (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession) => {
-    if (!text.trim()) return;
+  const send = (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, attachment?: PhotoAttachment) => {
+    if ((!text.trim() && !attachment) || study?.ending) return;
     if (!surveyMode) setChatTabsHidden(true);
     followLatestChat();
     // Clear optimistically so a slow (e.g. LLM) round trip can't let further typing
     // pile onto the just-sent text; restore it only if the send actually fails.
     if (source === 'typed') setInput('');
-    void sendChat(text, source, fresh, surveyMode).then(ok => {
-      if (ok) setComparisonId(null);
+    void sendChat(text, source, fresh, surveyMode, reportStudyTurn, attachment?.dataUrl).then(ok => {
+      if (ok) {
+        setComparisonId(null);
+        if (attachment) setPhoto(current => current === attachment ? null : current);
+      }
       else if (ok === false && source === 'typed') setInput(text);
     });
   };
@@ -398,7 +414,7 @@ export function AppContent({
   // (passed explicitly because setState from resetChat hasn't been applied yet).
   const chatNew = (text: string) => {
     const fresh = resetChat();
-    setInput(''); setAttachments([]); setComparisonId(null);
+    setInput(''); setPhoto(null); setComparisonId(null);
     navigate('chat');
     send(text, 'typed', fresh);
   };
@@ -411,14 +427,7 @@ export function AppContent({
     setOccasion(who ? '전체' : label);
   };
   const submitComposer = () => {
-    if (chatPending || (!input.trim() && attachments.length === 0)) return;
-    if (attachments.length) {
-      if (!surveyMode) setChatTabsHidden(true);
-      followLatestChat();
-      setMessages(old => [...old, { role: 'user', text: `첨부: ${attachments.join(' · ')}` }, { role: 'assistant', text: '첨부를 확인했어요. 받는 분과 예산을 알려주시면 선물을 골라볼게요. 첨부 파일 내용은 분석하지 않아요.' }]);
-      setAttachments([]);
-    }
-    if (input.trim()) send(input);
+    if (!chatPending) send(input, 'typed', undefined, photo ?? undefined);
   };
   const onComposerKeyPress = (e: any) => {
     const ev = e.nativeEvent ?? {};
@@ -432,32 +441,10 @@ export function AppContent({
     submitComposer();
   };
   const changeBudget = (a: any) => {
-    void changeChatConditions(a.patch, `예산을 ${won(a.amount)}으로 변경해줘.`, false, surveyMode).then(ok => { if (ok) setComparisonId(null); });
+    if (study?.ending) return;
+    void changeChatConditions(a.patch, `예산을 ${won(a.amount)}으로 변경해줘.`, false, surveyMode, reportStudyTurn).then(ok => { if (ok) setComparisonId(null); });
   };
-  const voteButtons = (gift: Gift, rank: number, product?: EngineProduct, reason?: string) => {
-    const mine = cardFeedback.find(entry => entry.giftId === gift.id && entry.kind === 'gift_preference' &&
-      JSON.stringify(feedbackContext(session.state, entry.context?.scope)) === JSON.stringify(entry.context));
-    const productKey = product ? productFeedbackKey(product) : mine?.productKey;
-    return ([true, false] as const).map(helpful => {
-      const Icon = helpful ? ThumbsUp : ThumbsDown;
-      const selected = mine?.helpful === helpful;
-      return (
-        <Pressable
-          key={String(helpful)}
-          accessibilityRole="button"
-          accessibilityLabel={`${gift.name} 이 상황에 ${helpful ? '좋아요' : '아쉬워요'}`}
-          disabled={chatPending || !productKey}
-          accessibilityState={{ selected }}
-          {...(Platform.OS === 'web' ? { 'aria-pressed': selected } : {})}
-          onPress={() => rateCard({ giftId: gift.id, productKey, rank, helpful, reason: reason ?? mine?.reason ?? '', kind: 'gift_preference' })}
-          style={[s.cardRateButton, !productKey && s.unavailableVote]}
-        >
-          <Icon size={18} color={selected ? c.primary : c.muted} fill={selected ? c.primary : 'none'} />
-        </Pressable>
-      );
-    });
-  };
-  const cards = (gifts: Gift[], ranked = false, rateable = false, hideDetails = false) =>
+  const cards = (gifts: Gift[], ranked = false, hideDetails = false) =>
     gifts.map((g, i) => (
       <GiftCard
         key={g.id}
@@ -467,7 +454,6 @@ export function AppContent({
         onSave={() => save(g)}
         onOpen={() => open(g)}
         hideDetails={hideDetails}
-        actions={rateable ? voteButtons(g, i + 1, catalogProducts.find(product => product.id === g.id)) : undefined}
       />
     ));
   const tiles = (gifts: Gift[]) => (
@@ -564,6 +550,15 @@ export function AppContent({
         )}
         {!!conditionMigrationNotice && <View><Text style={s.note}>{conditionMigrationNotice}</Text><Pressable accessibilityRole="button" onPress={dismissMigrationNotice}><Text style={s.note}>확인</Text></Pressable></View>}
         {syncFailed && <Pressable accessibilityRole="button" onPress={retrySave}><Text style={s.note}>기록 저장 다시 시도</Text></Pressable>}
+        {study && <View style={[s.brandHeader, s.studyBar]}>
+          <Text style={s.small}>참가자 {study.code}</Text>
+          <Pressable accessibilityRole="button" disabled={chatPending || study.ending} onPress={study.finish} style={s.reset}>
+            <Text style={s.small}>{study.ending ? '저장 중…' : '실험 종료'}</Text>
+          </Pressable>
+        </View>}
+        {!!study?.savingError && <Pressable accessibilityRole="button" disabled={study.ending} onPress={study.retry}>
+          <Text accessibilityRole="alert" style={s.note}>{study.savingError} · 기록 저장 다시 시도</Text>
+        </Pressable>}
         {detail ? (
           <>
             <ScrollView style={s.flex} contentContainerStyle={s.bottom}>
@@ -589,7 +584,7 @@ export function AppContent({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="상세 닫기"
-                    onPress={() => close('/')}
+                    onPress={() => study ? setStudyDetail(null) : close('/')}
                     style={s.circle}
                   >
                     <ArrowLeft size={18} color={c.text} />
@@ -676,12 +671,16 @@ export function AppContent({
             </ScrollView>
             <View style={s.detailActions}>
               <View style={s.flex}>
-                <Button
+                {study ? <Button label={studyChoice === detail.id ? '선택한 상품' : '이 상품 선택'} disabled={study.ending || studyChoice === detail.id}
+                  onPress={() => {
+                    study.record({ id: randomUUID(), kind: 'product_selected', productId: detail.id, turnId: studyDetail?.turnId ?? null });
+                    setStudyChoice(detail.id);
+                  }} /> : <Button
                   label="선물하기"
                   onPress={() =>
                     router.push('/gift-confirm')
                   }
-                />
+                />}
               </View>
               <Button
                 label={liked(detail) ? '찜 해제' : '찜하기'}
@@ -958,21 +957,28 @@ export function AppContent({
                   <PassBrand />
                   <Pressable
                     accessibilityRole="button"
+                    disabled={!!study && (chatPending || study.ending)}
                     onPress={() => {
+                      if (study) {
+                        study.record({ id: randomUUID(), kind: 'chat_reset' });
+                        study.resetConversation();
+                        return;
+                      }
                       followLatestChat();
                       resetChat();
                       setInput('');
                       setComparisonId(null);
-                      setAttachments([]);
+                      setPhoto(null);
                     }}
                     style={s.reset}
                   >
                     <Text style={s.small}>새 대화</Text>
                   </Pressable>
                 </View>
-                <ChatTools conditions={session.state} onVoice={setInput} pending={chatPending} requestError={chatError} onApply={async (patch) => {
+                <ChatTools conditions={session.state} onVoice={setInput} pending={chatPending || study?.ending} requestError={chatError} onApply={async (patch) => {
+                  if (study?.ending) return false;
                   followLatestChat();
-                  const applied = await changeChatConditions(patch, '추천 조건을 변경했어요.', true, surveyMode);
+                  const applied = await changeChatConditions(patch, '추천 조건을 변경했어요.', true, surveyMode, reportStudyTurn);
                   if (applied) setComparisonId(null);
                   return applied;
                 }} />
@@ -1007,7 +1013,7 @@ export function AppContent({
                   {!!restoredRecommendations?.length && (
                     <View>
                       <SectionHeader title="이전 추천 상품" />
-                      {cards(restoredRecommendations, true, true, largeText)}
+                      {cards(restoredRecommendations, true, largeText)}
                     </View>
                   )}
                   {restoredRecommendations === null && !question.key && result.items.length === 0 && result.status !== 'reference' && <View style={s.noMatches}>
@@ -1036,7 +1042,15 @@ export function AppContent({
                             <View style={s.chatCardHero}>
                               <GiftImage gift={g}/>
                               <Text style={s.rankBadge}>{i + 1}순위</Text>
-                              <View style={s.cardRate}>{voteButtons(g, i + 1, p, reason)}</View>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`${g.name} ${liked(g) ? '찜 해제' : '찜하기'}`}
+                                accessibilityState={{ selected: liked(g) }}
+                                onPress={() => save(g)}
+                                style={s.chatCardSave}
+                              >
+                                <Heart size={20} color={liked(g) ? c.primary : c.muted} fill={liked(g) ? c.primary : 'none'} />
+                              </Pressable>
                             </View>
                             <View style={s.chatCardBody}>
                               <Text numberOfLines={2} style={s.sectionTitle}>{g.name}</Text>
@@ -1089,7 +1103,7 @@ export function AppContent({
                     </ScrollView>
                     {!surveyMode && <AgentModeToggle expanded={agentPanelOpen} onToggle={() => setAgentPanelOpen(old => !old)} />}
                   </View>
-                  {attachments.length > 0 && <View style={s.attachmentRow}>{attachments.map(name => <Pressable key={name} accessibilityRole="button" accessibilityLabel={`${name} 첨부 제거`} onPress={() => setAttachments(old => old.filter(item => item !== name))} style={s.attachmentChip}><Text style={s.small}>{name} ×</Text></Pressable>)}</View>}
+                  {photo && <View style={s.attachmentRow}><Pressable accessibilityRole="button" accessibilityLabel={`${photo.name} 첨부 제거`} disabled={chatPending} onPress={() => setPhoto(null)} style={s.attachmentChip}><Text numberOfLines={1} style={s.small}>{photo.name} ×</Text></Pressable></View>}
                   {!surveyMode && agentPanelOpen && (
                     <AgentModeControl
                       value={agentMode}
@@ -1104,7 +1118,7 @@ export function AppContent({
                     />
                   )}
                   <View style={s.composer}>
-                    <AttachmentPicker onSelect={name => setAttachments(old => [...new Set([...old, name])])}/>
+                    {!study && <AttachmentPicker onSelect={setPhoto} disabled={chatPending} onLogin={loggedIn ? undefined : () => router.push('/login')}/>}
                     <View style={[s.inputShell, composerFocused && s.inputShellFocused]}>
                     <TextInput
                       ref={inputRef}
@@ -1115,7 +1129,7 @@ export function AppContent({
                       onBlur={() => setComposerFocused(false)}
                       underlineColorAndroid="transparent"
                       onKeyPress={onComposerKeyPress}
-                      editable={!chatPending}
+                      editable={!chatPending && !study?.ending}
                       placeholder={chatPending ? '보내는 중…' : '받는 분, 예산을 말해 주세요'}
                       maxLength={1200}
                       multiline
@@ -1126,11 +1140,11 @@ export function AppContent({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="메시지 보내기"
-                      disabled={chatPending || (!input.trim() && attachments.length === 0)}
+                      disabled={chatPending || study?.ending || (!input.trim() && !photo)}
                       onPress={submitComposer}
-                      style={[s.send, !input.trim() && attachments.length === 0 && s.disabled]}
+                      style={[s.send, !input.trim() && !photo && s.disabled]}
                     >
-                      <ArrowUp size={22} color={input.trim() || attachments.length ? c.white : c.muted} />
+                      <ArrowUp size={22} color={input.trim() || photo ? c.white : c.muted} />
                     </Pressable>
                   </View>
                   {!surveyMode && !agentPanelOpen && <AgentModeStatus value={agentMode} connected={agentConnected} onExpand={() => setAgentPanelOpen(true)} />}
@@ -1164,7 +1178,7 @@ export function AppContent({
                       </Pressable>
                       <Text accessibilityRole="header" style={s.title}>{myPanelTitles[myPanel]}</Text>
                     </View>
-                    <View style={s.accountSection}>
+                    <View style={myPanel === 'memory' ? undefined : s.accountSection}>
                       {myPanel === 'saved' || myPanel === 'recent' ? (
                         (myPanel === 'saved' ? saved : recent).length ? (
                           myPanel === 'recent'
@@ -1189,14 +1203,17 @@ export function AppContent({
                           open={async chat => {
                             await resumePastChat(chat);
                             setComparisonId(null);
-                            setAttachments([]);
+                            setPhoto(null);
                             navigate('chat');
                           }}
                           remove={loggedIn ? deletePastChat : undefined}
                         />
                       ) : (
                         <Text style={s.help}>
-                          실제 결제·배송은 아직 할 수 없어요. {loggedIn ? '대화(최근 30개)와 선물 기록은 계정에 저장돼서 다른 기기에서도 볼 수 있어요.' : '로그인하지 않으면 지난 대화(최대 30개), 찜, 최근 본 선물이 이 기기에만 남아요.'}
+                          실제 결제·배송은 아직 할 수 없어요. {user?.isDemo
+                            ? '시연 계정과 기록은 이 브라우저에 저장돼요.'
+                            : loggedIn ? '대화(최근 30개)와 선물 기록은 계정에 저장돼서 다른 기기에서도 볼 수 있어요.'
+                              : '로그인하지 않으면 지난 대화(최대 30개), 찜, 최근 본 선물이 이 기기에만 남아요.'}
                         </Text>
                       )}
                     </View>
@@ -1208,7 +1225,7 @@ export function AppContent({
                     </View>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={user?.email ? `내 프로필, ${user.email}` : loggedIn ? '내 프로필' : '로그인하기'}
+                      accessibilityLabel={loggedIn ? ['내 프로필', profileCaption].filter(Boolean).join(', ') : '로그인하기'}
                       onPress={() => router.push(loggedIn ? '/account' : '/login')}
                       style={({ pressed }) => [s.myProfile, pressed && s.menuRowPressed]}
                     >
@@ -1261,13 +1278,13 @@ export function AppContent({
                         {...({ activeThumbColor: c.white } as object)}
                       />
                     </View>
-                    <MenuRow Icon={Settings} label="계정 설정" value={loggedIn ? '로그아웃' : '로그인'} onPress={() => router.push(loggedIn ? '/account' : '/login')} />
+                    <MenuRow Icon={Settings} label="계정 설정" value={user?.isDemo ? '시연 계정' : loggedIn ? '로그아웃' : '로그인'} onPress={() => router.push(loggedIn ? '/account' : '/login')} />
                     <MenuRow Icon={CircleHelp} label="도움말" onPress={() => setMyPanel('help')} />
                   </>
                 )}
               </ScrollView>
             )}
-            <Animated.View
+            {!study && <Animated.View
               accessibilityElementsHidden={hideNavigation}
               importantForAccessibility={hideNavigation ? 'no-hide-descendants' : 'auto'}
               aria-hidden={hideNavigation || undefined}
@@ -1300,7 +1317,7 @@ export function AppContent({
                   </Pressable>
                 ))}
               </View>
-            </Animated.View>
+            </Animated.View>}
           </>
         )}
       </KeyboardAvoidingView>
@@ -1390,9 +1407,12 @@ export function usePassContext() {
   if (!state) throw new Error('PassProvider is required');
   return state;
 }
-function usePassState() {
+const studyMemoryRepository = { load: async () => emptyPersonalization(), save: async () => {} };
+function usePassState(studyAuthorization?: string) {
   const { user } = useAuth();
-  const owner = user?.id;
+  const isStudy = Boolean(studyAuthorization);
+  const isDemo = !isStudy && user?.isDemo === true;
+  const owner = isStudy || isDemo ? undefined : user?.id;
   const [catalog, setCatalog] = useState<{ products: EngineProduct[]; error: string }>({ products: [], error: productRepository ? '' : '상품 서버 설정이 필요해요.' });
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   useEffect(() => {
@@ -1402,7 +1422,7 @@ function usePassState() {
       products => { if (live) setCatalog({ products, error: '' }); },
       (error: Error) => { if (live) setCatalog(old => ({ ...old, error: error.message })); },
     );
-    productRepository.loadRanking().then(
+    if (!localDemo) productRepository.loadRanking().then(
       products => { if (live) setRankingProducts(products); },
       () => { /* the ranking falls back to the chat catalog */ },
     );
@@ -1411,13 +1431,13 @@ function usePassState() {
   // Amazon + Korean web catalog for the ranking tab, independent of the chat server's catalog.
   const [rankingProducts, setRankingProducts] = useState<EngineProduct[] | null>(null);
   const rankingCatalog = rankingProducts ?? catalog.products;
-  // Feedback the ranking uses: past chats plus this chat's taps, snapshotted per request so cards don't jump mid-tap.
+  // Existing evaluations still inform ranking when the user enables past feedback.
   const [rankingSignal, setRankingSignal] = useState<FeedbackSignal[]>([]);
   const rankingSignalRef = useRef<FeedbackSignal[]>([]);
   const pastFeedback = useRef<CardFeedback[]>([]);
   const guestSession = useRef(randomUUID());
-  const memoryRepository = useMemo(() => owner && supabase ? createCloudPersonalization(supabase, owner) : createPersonalizationRepository(AsyncStorage, null, randomUUID), [owner]);
-  const memory = usePersonalization(memoryRepository);
+  const memoryRepository = useMemo(() => isStudy ? studyMemoryRepository : owner && supabase ? createCloudPersonalization(supabase, owner) : createPersonalizationRepository(recordStorage, null, randomUUID), [isStudy, owner]);
+  const memory = usePersonalization(memoryRepository, Boolean(user) && !isStudy);
   // Services read memory at request time; the ref keeps them stable across memory updates.
   const memoryRef = useRef(memory.current);
   memoryRef.current = memory.current;
@@ -1425,6 +1445,7 @@ function usePassState() {
   const feedbackEnabledRef = useRef(true);
   const [feedbackSaving, setFeedbackSaving] = useState(false);
   const [pastChats, setPastChats] = useState<PastChat[]>([]);
+  const viewingDemoExample = useRef(false);
   const [chatRecommendations, setChatRecommendations] = useState<Gift[]>();
   const [restoredRecommendations, setRestoredRecommendations] = useState<Gift[] | null>(null);
   const resumedGuestId = useRef<string | null>(null);
@@ -1449,7 +1470,7 @@ function usePassState() {
     [recent, setRecent] = useState<Gift[]>([]),
     [events, setEvents] = useState<CalendarEvent[]>([]),
     [eventsReady, setEventsReady] = useState(false),
-    [ready, setReady] = useState(false),
+    [ready, setReady] = useState(isStudy),
     [notice, setNotice] = useState(''),
     [heroFailed, setHeroFailed] = useState(false);
   const [recipient, setRecipient] = useState('전체'),
@@ -1465,21 +1486,26 @@ function usePassState() {
     [comparisonId, setComparisonId] = useState<string | null>(null),
     [allSaved, setAllSaved] = useState(false),
     [allRecent, setAllRecent] = useState(false);
-  const serverChat = useMemo(() => owner && supabase && chatEndpoint ? createServerChatService(chatEndpoint, supabase.auth, owner, fetch, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current, rememberedFor) : null, [owner, rememberedFor]);
+  const serverChat = useMemo(() => {
+    const feedback = () => feedbackEnabledRef.current ? rankingSignalRef.current : [];
+    const feedbackScope = () => guestSession.current;
+    if (isDemo && chatApiUrl) return createDemoChatService(chatApiUrl, feedback, feedbackScope, rememberedFor);
+    if (!chatEndpoint) return null;
+    if (studyAuthorization) return createStudyChatService(chatEndpoint, studyAuthorization, feedback, feedbackScope, rememberedFor);
+    return owner && supabase ? createServerChatService(chatEndpoint, supabase.auth, owner, fetch, feedback, feedbackScope, rememberedFor) : null;
+  }, [isDemo, owner, rememberedFor, studyAuthorization]);
   const [recommendation, setRecommendation] = useState<{
     key: string;
     view: ReturnType<typeof chatService.view>;
     conditions: ChatSession['state'];
     notes: string[];
     agentMode: ServerChatAgentMode | 'local';
-    mode: string;
   } | null>(null);
   const [chatPending, setChatPending] = useState(false);
   const [pendingText, setPendingText] = useState('');
   const [pendingNotes, setPendingNotes] = useState<string[]>([]);
   const [agentMode, setAgentMode] = useState<ChatAgentMode>(defaultChatAgentMode);
   const [chatError, setChatError] = useState(chatConfigurationError);
-  const [cardFeedback, setCardFeedback] = useState<CardFeedback[]>([]);
   const cardFeedbackRef = useRef<CardFeedback[]>([]);
   const chatFlight = useRef<{ revision: number; controller: AbortController | null }>({ revision: 0, controller: null });
   const recordGiftView = (gift: Gift) => {
@@ -1488,13 +1514,18 @@ function usePassState() {
     setRecent(previous => [gift, ...previous.filter(item => item.id !== gift.id)].slice(0, 20));
   };
   useEffect(() => () => { chatFlight.current.revision++; chatFlight.current.controller?.abort(); }, []);
-  const runChat = async (operation: 'turn' | 'conditions' | 'view', text: string, patch?: Parameters<typeof chatService.updateConditions>[1], clearIssues = true, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, requestMode: ServerChatAgentMode = agentMode) => {
+  const runChat = async (operation: 'turn' | 'conditions' | 'view', text: string, patch?: Parameters<typeof chatService.updateConditions>[1], clearIssues = true, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, requestMode: ServerChatAgentMode = agentMode, reportTurn?: (event: StudyTurn) => void, image?: string) => {
     if (!ready || chatFlight.current.controller) return false;
-    if (owner && chatConfigurationError) { setChatError(chatConfigurationError); return false; }
+    if ((owner || isStudy) && chatConfigurationError) { setChatError(chatConfigurationError); return false; }
+    if (image && !serverChat) { setChatError('사진 추천 서버에 연결하지 못했어요. 다시 시도해 주세요.'); return false; }
+    const displayText = image ? ['사진 첨부', text.trim()].filter(Boolean).join('\n') : text.trim();
     const controller = new AbortController();
     const revision = ++chatFlight.current.revision;
+    const started = reportTurn ? performance.now() : 0;
+    const studyTurn = reportTurn ? { id: randomUUID(), kind: 'chat_turn' as const, source: operation === 'conditions' ? 'conditions' as const : source, userText: text.trim() } : null;
+    let recordedTurn: StudyTurn | null = null;
     chatFlight.current.controller = controller; setChatPending(true); setChatError('');
-    setPendingText(operation === 'turn' ? text.trim() : '');
+    setPendingText(operation === 'turn' ? displayText : '');
     refreshSignal();
     try {
       // `fresh` is a just-reset session whose state hasn't rendered yet; use it instead of the stale closure.
@@ -1507,7 +1538,7 @@ function usePassState() {
       const requestPatch = patch?.recipients ? { ...patch, recipients: requestSession.state.recipients } : patch;
       setPendingNotes(memoryNotes(remembered, requestSession.state));
       const turn = serverChat
-        ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, requestMode)
+        ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, requestMode, image)
           : operation === 'conditions' ? await serverChat.updateConditions(requestSession, requestPatch!, clearIssues, controller.signal, requestMode)
           : await serverChat.view(baseSession, controller.signal, requestMode)
         : operation === 'turn' ? await chatService.send(requestSession, text, baseMessages) : chatService.updateConditions(requestSession, requestPatch ?? {}, clearIssues);
@@ -1527,13 +1558,13 @@ function usePassState() {
         conditions,
         notes: memoryNotes(remembered, conditions, view.result.items),
         agentMode: serverResult ? requestMode : 'local',
-        mode: serverResult?.mode ?? 'local',
       });
       setRestoredRecommendations(null);
       if (operation === 'view' && JSON.stringify(turn.session) !== JSON.stringify(baseSession)) setSession(turn.session);
       if (operation !== 'view') {
+        viewingDemoExample.current = false;
         const { result } = view;
-        if (result.items.length) {
+        if (result.items.length || isDemo) {
           setChatRecommendations(result.items.slice(0, HISTORY_RECOMMENDATION_LIMIT)
             .map(product => chatService.toGift(product, turn.session.state)));
         }
@@ -1541,7 +1572,16 @@ function usePassState() {
         const recalled = personalized?.reasons.length ? `${personalized.reasons.join(' ')}
 
 ` : '';
-        setMessages(old => [...old, { role: 'user', text: text.trim() }, { role: 'assistant', text: recalled + turn.message }]);
+        const assistantText = recalled + turn.message;
+        setMessages(old => [...old, { role: 'user', text: displayText }, { role: 'assistant', text: assistantText }]);
+        if (studyTurn) recordedTurn = {
+          ...studyTurn,
+          outcome: 'ok',
+          responseMs: Math.round(performance.now() - started),
+          assistantText: assistantText.slice(0, 16000),
+          mode: serverResult?.mode ?? 'local',
+          productIds: view.question.key ? [] : result.items.map(product => product.id),
+        };
         const confirmed = turn.session;
         void memory.update(old => rememberTurn(old, baseSession, confirmed, new Date().toISOString(), randomUUID));
       }
@@ -1551,6 +1591,11 @@ function usePassState() {
       setChatError((error as Error).message || '추천 요청에 실패했어요. 다시 보내주세요.');
       return false;
     } finally {
+      if (studyTurn) reportTurn?.(recordedTurn ?? {
+        ...studyTurn,
+        outcome: controller.signal.aborted ? 'cancelled' : 'failed',
+        responseMs: Math.round(performance.now() - started),
+      });
       if (chatFlight.current.revision === revision) {
         chatFlight.current.controller = null;
         setChatPending(false);
@@ -1580,53 +1625,13 @@ function usePassState() {
     // Restore ranking for an existing conversation without saved recommendations.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, serverChat]);
-  // Account: the in-memory list is stamped with the conversation id inside cloudRecords. Guest: the
-  // device log is keyed by a per-chat session id. Neither path runs on every tap; see the scheduler.
-  const saveFeedbackNow = useCallback(() => {
-    const resumedId = resumedGuestId.current;
-    const task = cloud.current ? cloud.current.saveFeedback() : resumedId
-      ? historyRepository.saveFeedback(resumedId, cardFeedbackRef.current)
-      : feedbackRepository.save(guestSession.current, cardFeedbackRef.current);
-    return task.catch(() => { setNotice(user ? '계정에 피드백을 저장하지 못했어요.' : '기기에 피드백을 저장하지 못했어요.'); });
-  }, [user]);
-  // The scheduler is created once and always calls the latest save closure through this ref.
-  const feedbackFlush = useRef<() => Promise<void> | void>(() => {});
-  feedbackFlush.current = saveFeedbackNow;
-  const feedbackScheduler = useRef<ReturnType<typeof createFeedbackScheduler> | null>(null);
-  feedbackScheduler.current ??= createFeedbackScheduler({ flush: () => feedbackFlush.current() });
-  useEffect(() => () => feedbackScheduler.current?.cancel(), []);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => { if (state !== 'active') void feedbackScheduler.current?.flushNow(); });
-    return () => subscription.remove();
-  }, []);
-  const rateCard = ({ productKey, ...card }: { giftId: string; productKey?: string; rank: number; helpful: boolean; reason: string; kind?: 'gift_preference' | 'reason_helpfulness' }) => {
-    const displayed = recommendation?.key === JSON.stringify(session) ? recommendation : null;
-    if (chatPending) return;
-    const context = feedbackContext(session.state, guestSession.current);
-    if (card.kind === 'gift_preference' && (!productKey || !context)) return;
-    const entry: CardFeedback = {
-      ...card,
-      version: 2,
-      kind: card.kind ?? 'reason_helpfulness',
-      ...(card.kind === 'gift_preference' && context ? { context, productKey } : {}),
-      conversationId: cloud.current ? '' : guestSession.current,
-      agentMode: displayed?.agentMode ?? 'local',
-      engineMode: displayed?.mode ?? 'local',
-      at: new Date().toISOString(),
-    };
-    const next = toggleFeedback(cardFeedbackRef.current, entry);
-    cardFeedbackRef.current = next; setCardFeedback(next);
-    cloud.current?.setFeedback(next);
-    feedbackScheduler.current?.schedule();
-  };
   const refreshSignal = (past = pastFeedback.current) => {
     const next = rankingFeedback(past, cardFeedbackRef.current);
     if (JSON.stringify(next) === JSON.stringify(rankingSignalRef.current)) return;
     rankingSignalRef.current = next; setRankingSignal(next);
   };
   const archiveCurrentChat = (activeId: string | null) => {
-    // Save the ending conversation's feedback first; the save is queued before anything for the new chat.
-    void feedbackScheduler.current?.flushNow();
+    if (isStudy || viewingDemoExample.current) return;
     // The ending chat becomes history: its feedback now counts as past, and guests archive it on the device.
     if (messages.length) {
       const id = activeId ?? resumedGuestId.current ?? guestSession.current;
@@ -1639,8 +1644,9 @@ function usePassState() {
   };
   const resetChat = () => {
     archiveCurrentChat(cloud.current?.currentId() ?? null);
+    viewingDemoExample.current = false;
     resumedGuestId.current = null; setRestoredRecommendations(null);
-    cardFeedbackRef.current = []; setCardFeedback([]); cloud.current?.setFeedback([]); guestSession.current = randomUUID();
+    cardFeedbackRef.current = []; cloud.current?.setFeedback([]); guestSession.current = randomUUID();
     chatFlight.current.revision++; chatFlight.current.controller?.abort(); chatFlight.current.controller = null;
     setChatPending(false); setPendingText(''); setPendingNotes([]); setChatError(''); setRecommendation(null); setChatRecommendations(undefined);
     const next = chatService.createSession();
@@ -1661,7 +1667,6 @@ function usePassState() {
     const repository = cloud.current;
     let activeId = repository?.currentId() ?? null;
     try {
-      await feedbackScheduler.current?.flushNow();
       if (repository && messages.length) await repository.saveChat(session, messages, chatRecommendations);
       activeId = repository?.currentId() ?? activeId;
       const detail = repository ? await repository.resumeConversation(chat.id, controller.signal)
@@ -1669,11 +1674,13 @@ function usePassState() {
       const restored = await restoreHistorySession(detail, chatService);
       if (controller.signal.aborted || chatFlight.current.revision !== revision) throw new Error('대화 불러오기가 취소됐어요.');
       archiveCurrentChat(activeId);
+      const example = isDemo && isDemoChatExample(chat.id);
+      viewingDemoExample.current = example;
       const storedFeedback = detail.feedback ?? chat.feedback;
-      guestSession.current = storedFeedback.findLast(f => f.kind === 'gift_preference')?.context?.scope ?? (repository ? randomUUID() : chat.id);
+      guestSession.current = storedFeedback.findLast(f => f.kind === 'gift_preference')?.context?.scope ?? (repository || example ? randomUUID() : chat.id);
       const feedback = stampConversation(storedFeedback, repository ? '' : guestSession.current);
-      resumedGuestId.current = repository ? null : chat.id;
-      cardFeedbackRef.current = feedback; setCardFeedback(feedback);
+      resumedGuestId.current = repository || example ? null : chat.id;
+      cardFeedbackRef.current = feedback;
       repository?.setFeedback(feedback);
       setPastChats(old => old.filter(item => item.id !== chat.id));
       pastFeedback.current = pastFeedback.current.filter(item => item.conversationId !== chat.id);
@@ -1684,18 +1691,24 @@ function usePassState() {
         ? '저장된 추천 상품이 없어 이전 대화의 조건으로 다시 추천해요.'
         : '');
       setRecommendation(null); setChatError('');
-      persistence.current.restoreKey('chat', JSON.stringify({ session: restored, messages: detail.messages, recommendations: detail.recommendations }));
+      if (!isDemo) persistence.current.restoreKey('chat', JSON.stringify({ session: restored, messages: detail.messages, recommendations: detail.recommendations }));
     } finally {
       if (chatFlight.current.revision === revision) { chatFlight.current.controller = null; setChatPending(false); }
     }
   };
   useEffect(() => {
+    if (isStudy) return;
     let mounted = true;
     const repository = owner && supabase ? createCloudRecords(supabase, owner, randomUUID) : null;
     cloud.current = repository;
     setLoadError('');
     const emptySession = chatService.createSession();
-    const restore = repository ? repository.load(emptySession) : giftRepository.load().then(records => ({ ...records, session: emptySession, messages: [] as ChatMessage[] }));
+    const restore = repository ? repository.load(emptySession) : Promise.all([
+      giftRepository.load(), isDemo ? historyRepository.loadActive() : null,
+    ]).then(([records, active]) => ({
+      ...records, activeId: active?.id, session: active?.session ?? emptySession,
+      messages: active?.messages ?? [], recommendations: active?.recommendations, feedback: active?.feedback,
+    }));
     Promise.all([restore, feedbackPreference.load(owner).catch(() => true)]).then(([records, enabled]) => {
       if (!mounted) return;
       feedbackEnabledRef.current = enabled; setFeedbackEnabled(enabled);
@@ -1704,12 +1717,15 @@ function usePassState() {
       setSession(records.session); setMessages(records.messages);
       if ('recommendations' in records && Array.isArray(records.recommendations)) { setChatRecommendations(records.recommendations); setRestoredRecommendations(records.recommendations.length ? records.recommendations : null); }
       const restored = 'feedback' in records && Array.isArray(records.feedback) ? stampConversation(records.feedback as CardFeedback[], '') : [];
-      cardFeedbackRef.current = restored; setCardFeedback(restored);
-      guestSession.current = restored.findLast(f => f.kind === 'gift_preference')?.context?.scope ?? randomUUID();
+      cardFeedbackRef.current = restored;
+      const activeId = 'activeId' in records ? records.activeId as string | undefined : undefined;
+      guestSession.current = activeId ?? restored.findLast(f => f.kind === 'gift_preference')?.context?.scope ?? randomUUID();
       // History never blocks the chat: a failed load only hides mypage history and past-feedback weights.
       const currentId = repository?.currentId();
       const history = repository ? repository.listConversations().then(list => ({ list: list.filter(c => c.id !== currentId), logged: [] as CardFeedback[] }))
-        : Promise.all([historyRepository.load(), feedbackRepository.load()]).then(([list, logged]) => ({ list, logged: logged.filter(f => !list.some(c => c.id === f.conversationId)) }));
+        : Promise.all([historyRepository.load(), feedbackRepository.load()]).then(([list, logged]) => ({
+          list: list.filter(chat => chat.id !== activeId), logged: logged.filter(f => !list.some(c => c.id === f.conversationId)),
+        }));
       history.then(({ list, logged }) => {
         if (!mounted) return;
         const remaining = list.filter(chat => !deletedPastChats.current.has(chat.id));
@@ -1719,13 +1735,18 @@ function usePassState() {
         refreshSignal();
       }).catch(() => { if (mounted) setNotice('지난 대화를 불러오지 못했어요.'); });
       persistence.current.restore({ gifts: JSON.stringify({ saved: records.saved, recent: records.recent }), chat: JSON.stringify({ session: records.session, messages: records.messages }) });
+      if (isDemo) {
+        persistence.current.restoreKey('demo-chat', activeId
+          ? JSON.stringify({ id: activeId, session: records.session, messages: records.messages, recommendations: records.recommendations })
+          : 'null');
+      }
       if ('failed' in records && Array.isArray(records.failed) && records.failed.length) setNotice('기기에 저장한 기록 일부를 불러오지 못했어요.');
       setReady(true);
     }).catch(() => { if (mounted) setLoadError('계정 기록을 불러오지 못했어요. 연결을 확인하고 다시 시도해주세요.'); });
     return () => { mounted = false; repository?.close(); if (cloud.current === repository) cloud.current = null; };
-  }, [owner, loadAttempt]);
+  }, [isStudy, isDemo, owner, loadAttempt]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || isStudy) return;
     let mounted = true;
     const revision = ++saveRevision.current;
     const gifts = JSON.stringify({ saved, recent });
@@ -1737,7 +1758,15 @@ function usePassState() {
       const chatWrite = persistence.current.write('chat', chat, () => cloud.current!.saveChat(session, messages, chatRecommendations));
       if (chatWrite) tasks.push(chatWrite);
     }
-    if (!cloud.current && resumedGuestId.current) {
+    if (isDemo) {
+      const id = resumedGuestId.current ?? guestSession.current;
+      const snapshot = messages.length && !viewingDemoExample.current ? { id, session, messages, recommendations: chatRecommendations } : null;
+      const chatWrite = persistence.current.write('demo-chat', JSON.stringify(snapshot), () => historyRepository.saveActive(snapshot && {
+        ...snapshot, at: new Date().toISOString(), title: chatTitle(messages), recipients: session.state.recipients,
+        feedback: stampConversation(cardFeedbackRef.current, id),
+      }));
+      if (chatWrite) tasks.push(chatWrite);
+    } else if (!cloud.current && resumedGuestId.current) {
       const id = resumedGuestId.current;
       const chatWrite = persistence.current.write('chat', chat, () => historyRepository.archive({ id, at: new Date().toISOString(), title: chatTitle(messages), recipients: session.state.recipients, session, messages, recommendations: chatRecommendations, feedback: stampConversation(cardFeedbackRef.current, id) }));
       if (chatWrite) tasks.push(chatWrite);
@@ -1748,8 +1777,9 @@ function usePassState() {
       if (mounted && revision === saveRevision.current) { setSyncFailed(true); setNotice(user ? '계정에 기록을 저장하지 못했어요. 다시 시도해주세요.' : '기기에 기록을 저장하지 못했어요.'); }
     });
     return () => { mounted = false; };
-  }, [saved, recent, session, messages, chatRecommendations, ready, saveAttempt, user]);
+  }, [saved, recent, session, messages, chatRecommendations, ready, saveAttempt, user, isStudy, isDemo]);
   useEffect(() => {
+    if (isStudy) return;
     // Calendar events are device-local only (not part of the account sync above),
     // so they load and save independently of login state.
     let mounted = true;
@@ -1759,7 +1789,7 @@ function usePassState() {
       if (mounted) setCalendarLoadError('기기 일정을 불러오지 못했어요. 다시 시도해주세요.');
     });
     return () => { mounted = false; };
-  }, [calendarLoadAttempt]);
+  }, [calendarLoadAttempt, isStudy]);
   useEffect(() => {
     if (!eventsReady) return;
     calendarRepository.save(events).catch(() => {
@@ -1798,22 +1828,21 @@ function usePassState() {
     changeAgentMode,
     agentConnected: Boolean(serverChat),
     chatError,
-    sendChat: (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, mode?: ServerChatAgentMode) => runChat('turn', text, undefined, true, source, fresh, mode),
-    changeChatConditions: (patch: Parameters<typeof chatService.updateConditions>[1], text: string, clearIssues = true, mode?: ServerChatAgentMode) => runChat('conditions', text, patch, clearIssues, 'typed', undefined, mode),
+    sendChat: (text: string, source: 'typed' | 'quick_reply' = 'typed', fresh?: ChatSession, mode?: ServerChatAgentMode, reportTurn?: (event: StudyTurn) => void, image?: string) => runChat('turn', text, undefined, true, source, fresh, mode, reportTurn, image),
+    changeChatConditions: (patch: Parameters<typeof chatService.updateConditions>[1], text: string, clearIssues = true, mode?: ServerChatAgentMode, reportTurn?: (event: StudyTurn) => void) => runChat('conditions', text, patch, clearIssues, 'typed', undefined, mode, reportTurn),
     resetChat,
-    cardFeedback,
-    rateCard,
     feedbackEnabled,
     feedbackToggleDisabled: chatPending || feedbackSaving,
     changeFeedbackEnabled,
-    pastChats,
+    pastChats: isDemo ? [...pastChats, ...demoChatHistory] : pastChats,
     rankingSignal,
     resumePastChat,
     restoredRecommendations,
     deletePastChat: async (id: string) => {
       const repository = cloud.current;
-      if (!repository) return;
-      await repository.deleteConversation(id);
+      if (repository) await repository.deleteConversation(id);
+      else if (isDemo) await historyRepository.remove(id);
+      else return;
       if (cloud.current !== repository) return;
       deletedPastChats.current.add(id);
       setPastChats(current => current.filter(chat => chat.id !== id));
@@ -1870,17 +1899,27 @@ function reportWebStartup(stage: 'app' | 'session' | 'ready' | 'failed') {
 export function PassProvider({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth();
   useEffect(() => {
-    reportWebStartup(ready ? 'session' : 'app');
-  }, [ready]);
+    reportWebStartup(!ready ? 'app' : localDemo && !user ? 'failed' : 'session');
+  }, [ready, user]);
   if (!ready) return <View style={s.loading}><ActivityIndicator color={c.primary} /></View>;
+  if (localDemo && !user) return (
+    <View style={s.loading}>
+      <Text accessibilityRole="alert" style={s.note}>{demoInviteRequired ? '시연 계정을 열지 못했어요. 받은 시연 링크로 다시 열어주세요.' : '시연 계정을 열지 못했어요.'}</Text>
+      <Button label="다시 시도" onPress={() => window.location.reload()} />
+    </View>
+  );
   return <AccountPassProvider key={user?.id ?? 'guest'}>{children}</AccountPassProvider>;
+}
+export function StudyChat({ mode, study }: { mode: ServerChatAgentMode; study: StudyChatProps }) {
+  const state = usePassState(study.authorization);
+  return <PassContext.Provider value={state}><AppContent activeScreen="chat" surveyMode={mode} study={study} /></PassContext.Provider>;
 }
 function AccountPassProvider({ children }: { children: React.ReactNode }) {
   const value = usePassState();
   const productImages = useMemo(() => new Map([...value.rankingProducts, ...value.catalogProducts]
     .filter(product => Boolean(product.image))
     .map(product => [product.id, product.image!])), [value.rankingProducts, value.catalogProducts]);
-  const { service } = useAuth();
+  const { service, user } = useAuth();
   const [loaded, error] = useFonts({
     NotoSansKR_400Regular,
     NotoSansKR_500Medium,
@@ -1897,7 +1936,7 @@ function AccountPassProvider({ children }: { children: React.ReactNode }) {
         <ActivityIndicator color={c.primary} />
       </View>
     );
-  if (value.loadError) return <View style={s.loading}><Text accessibilityRole="alert" style={s.note}>{value.loadError}</Text><Pressable accessibilityRole="button" onPress={value.retryLoad}><Text style={s.note}>기록 다시 불러오기</Text></Pressable><Pressable accessibilityRole="button" onPress={() => { void service.signOut().catch(() => value.retryLoad()); }}><Text style={s.note}>로그아웃</Text></Pressable></View>;
+  if (value.loadError) return <View style={s.loading}><Text accessibilityRole="alert" style={s.note}>{value.loadError}</Text><Pressable accessibilityRole="button" onPress={value.retryLoad}><Text style={s.note}>기록 다시 불러오기</Text></Pressable>{!user?.isDemo && <Pressable accessibilityRole="button" onPress={() => { void service.signOut().catch(() => value.retryLoad()); }}><Text style={s.note}>로그아웃</Text></Pressable>}</View>;
   return (
     <SafeAreaProvider>
       <PassContext.Provider value={value}><ProductImagesContext.Provider value={productImages}>{children}</ProductImagesContext.Provider></PassContext.Provider>
@@ -1910,6 +1949,7 @@ const s = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   bottom: { paddingBottom: 24 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  studyBar: { borderBottomWidth: 1, borderBottomColor: c.border },
   header: {
     height: 56,
     paddingLeft: 16,
@@ -2239,9 +2279,7 @@ const s = StyleSheet.create({
   chatCard: { width: 248, backgroundColor: c.white, borderRadius: 16, overflow: 'hidden' },
   chatCardHero: { height: 92, backgroundColor: c.image, alignItems: 'center', justifyContent: 'center' },
   rankBadge: { position: 'absolute', top: 8, left: 8, backgroundColor: c.primary, color: c.white, fontFamily: f.bold, fontSize: 12, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  cardRate: { position: 'absolute', top: 2, right: 4 },
-  unavailableVote: { opacity: 0.45 },
-  cardRateButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  chatCardSave: { position: 'absolute', top: 2, right: 4, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   chatCardBody: { padding: 14, gap: 8 },
   cardReason: { fontSize: 12, color: c.muted },
   chatCardPrice: { fontFamily: f.bold, fontSize: 20, color: c.text },

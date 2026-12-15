@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, Text as InlineText } from 'react-native';
+import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View, Text as InlineText } from 'react-native';
 import { Text, TextInput } from './Typography';
 import { Mic, Square, X, Gift, ChevronDown, ChevronUp, Plus, Pencil } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -66,6 +66,9 @@ const voiceErrors: Partial<Record<ExpoSpeechRecognitionErrorCode, string>> = {
   busy: '음성 인식이 이미 사용 중이에요. 잠시 후 다시 말하거나 아래에 직접 입력해주세요.',
 };
 const voiceErrorFallback = '음성을 인식하지 못했어요. 다시 말하거나 아래에 직접 입력해주세요.';
+const webMicDenied = '주소창 왼쪽의 사이트 설정에서 마이크를 허용한 뒤 다시 말하기를 눌러주세요.';
+const embeddedMicDenied = 'VibeHub 안에서 마이크 접근이 차단됐어요. 새 탭에서 PASS를 열고 마이크를 허용해 주세요.';
+const webIsEmbedded = () => Platform.OS === 'web' && window.top !== window.self;
 // The app keeps audio on the device; browsers have no on-device mode, so the web demo uses browser recognition.
 const onDeviceOnly = Platform.OS !== 'web';
 const onDeviceUnsupported = '이 기기는 기기 안에서만 처리하는 음성 인식을 지원하지 않아요. 아래에 직접 입력해주세요.';
@@ -90,6 +93,8 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
   const [error, setError] = useState('');
   const [saveFailed, setSaveFailed] = useState(false);
   const [voiceError, setVoiceError] = useState('');
+  const [permissionAction, setPermissionAction] = useState<'newTab' | 'settings' | null>(null);
+  const [permissionNote, setPermissionNote] = useState('');
   const [stopping, setStopping] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [needsModel, setNeedsModel] = useState(false);
@@ -98,6 +103,7 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
   const listeningRef = useRef(false);
   const voiceSessionRef = useRef(createVoiceSession());
   const heardRef = useRef('');
+  const webMicGranted = useRef(false);
   useSpeechRecognitionEvent('result', event => {
     if (!listeningRef.current) return;
     heardRef.current = event.results[0]?.transcript ?? '';
@@ -105,6 +111,12 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
   });
   useSpeechRecognitionEvent('error', event => {
     if (!listeningRef.current || event.error === 'aborted') return;
+    if (!onDeviceOnly && (event.error === 'not-allowed' || event.error === 'service-not-allowed')) {
+      webMicGranted.current = false;
+      if (webIsEmbedded()) setPermissionAction('newTab');
+      setVoiceError(webIsEmbedded() ? embeddedMicDenied : event.error === 'not-allowed' ? webMicDenied : '이 브라우저에서 음성 인식을 사용할 수 없어요. 아래에 직접 입력할 수 있어요.');
+      return;
+    }
     if (onDeviceOnly && Platform.OS === 'android' && event.error === 'language-not-supported') {
       setNeedsModel(true); setVoiceError(koreanModelMissing); return;
     }
@@ -129,8 +141,16 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
     if (requestId === null) return;
     setPreparing(true);
     setTranscript(''); heardRef.current = ''; setVoiceError(''); setStopping(false); setNeedsModel(false); setModelNote('');
+    setPermissionAction(null); setPermissionNote('');
     try {
-      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) return failVoice(voiceErrors['service-not-allowed']!);
+      if (!onDeviceOnly) {
+        const doc = document as Document & { permissionsPolicy?: { allowsFeature(name: string): boolean }; featurePolicy?: { allowsFeature(name: string): boolean } };
+        if (webIsEmbedded() && (doc.permissionsPolicy ?? doc.featurePolicy)?.allowsFeature('microphone') === false) {
+          setPermissionAction('newTab');
+          return failVoice(embeddedMicDenied);
+        }
+      }
+      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) return failVoice(onDeviceOnly ? voiceErrors['service-not-allowed']! : '이 브라우저에서 음성 인식을 지원하지 않아요. 아래에 직접 입력할 수 있어요.');
       // iOS support is locale-specific. The native patch forces on-device recognition for ko-KR.
       if (Platform.OS === 'android' && !ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) return failVoice(onDeviceUnsupported);
       if (onDeviceOnly && Platform.OS === 'android') {
@@ -139,12 +159,34 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
         if (!session.isCurrent(requestId)) return;
         if (locales && !hasKorean(locales.installedLocales)) { setNeedsModel(true); return failVoice(koreanModelMissing); }
       }
-      // On-device recognition only needs the microphone; the speech recognizer permission is for network recognition on iOS.
-      const permission = onDeviceOnly
-        ? await ExpoSpeechRecognitionModule.requestMicrophonePermissionsAsync()
-        : await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-      if (!session.isCurrent(requestId)) return;
-      if (!permission.granted) return failVoice(voiceErrors['not-allowed']!);
+      if (onDeviceOnly) {
+        const permission = await ExpoSpeechRecognitionModule.requestMicrophonePermissionsAsync();
+        if (!session.isCurrent(requestId)) return;
+        if (!permission.granted) {
+          if (!permission.canAskAgain) setPermissionAction('settings');
+          return failVoice(voiceErrors['not-allowed']!);
+        }
+      } else if (!webMicGranted.current) {
+        if (!navigator.mediaDevices?.getUserMedia) return failVoice('이 화면에서 브라우저 마이크에 접근할 수 없어요. 아래에 직접 입력할 수 있어요.');
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach(track => track.stop());
+        } catch (error) {
+          if (!session.isCurrent(requestId)) return;
+          if (error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)) {
+            if (webIsEmbedded()) setPermissionAction('newTab');
+            return failVoice(webIsEmbedded() ? embeddedMicDenied : webMicDenied);
+          }
+          return failVoice(voiceErrors['audio-capture']!);
+        }
+        if (!session.isCurrent(requestId)) return;
+        webMicGranted.current = true;
+        if (navigator.userActivation?.isActive === false) {
+          setStage('ready');
+          setPermissionNote('마이크가 연결됐어요. 말하기 시작을 눌러주세요.');
+          return;
+        }
+      }
       listeningRef.current = true;
       setStage('recording');
       ExpoSpeechRecognitionModule.start({ lang: 'ko-KR', interimResults: true, continuous: false, requiresOnDeviceRecognition: onDeviceOnly });
@@ -169,7 +211,8 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
   const openVoice = () => {
     voiceSessionRef.current.open();
     setPreparing(false);
-    setStage('ready'); setTranscript(''); setVoiceError(''); setStopping(false); setNeedsModel(false); setModelNote(''); setPanel('voice');
+    setStage('ready'); setTranscript(''); setVoiceError(''); setStopping(false); setNeedsModel(false); setModelNote('');
+    setPermissionAction(null); setPermissionNote(''); webMicGranted.current = false; setPanel('voice');
   };
   const openConditions = () => {
     setDraft({
@@ -217,11 +260,12 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
   };
   const summary = [
     ['받는 분', conditions.recipients.join(' · ')],
+    ['받는 분 정보', conditions.preferences.filter(value => /^(?:age|gender):/.test(value)).map(toLabel).join(' · ')],
     ['어떤 날', normalizeGiftOccasion(conditions.occasion) ?? ''],
     ['예산', conditions.budget.amount_krw ? `${(conditions.budget.amount_krw / 10000).toLocaleString('ko-KR')}만 원` : ''],
     ['알레르기', conditions.excluded_ingredients.join(' · ')],
-    ['좋아하는 것', conditions.preferences.map(toLabel).join(' · ')],
-    ['제외', conditions.excluded_categories.map(toLabel).join(' · ')],
+    ['좋아하는 것', conditions.preferences.filter(value => !/^(?:avoid_|age:|gender:)/.test(value)).map(toLabel).join(' · ')],
+    ['제외', [...conditions.excluded_categories.map(toLabel), ...conditions.preferences.filter(value => value.startsWith('avoid_')).map(value => toLabel(value).replace(/ 제외$/, ''))].join(' · ')],
     ['배송비', conditions.budget.shipping_included === null ? '' : conditions.budget.shipping_included ? '예산에 포함' : '따로'],
   ].filter(([, value]) => value);
   return <>
@@ -252,6 +296,9 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
                 {stage === 'recording' && !!transcript && <Text accessibilityLiveRegion="polite" style={s.live}>{transcript}</Text>}
                 <Text style={s.note}>{stage === 'recording' ? '말하기를 마친 뒤 완료를 눌러주세요.' : '예: 부모님께 드릴 5만 원 이하 선물'}</Text></View>
               {!!voiceError && <Text accessibilityRole="alert" style={s.error}>{voiceError}</Text>}
+              {!!permissionNote && <Text accessibilityLiveRegion="polite" style={s.note}>{permissionNote}</Text>}
+              {permissionAction === 'newTab' && <Pressable accessibilityRole="link" onPress={() => window.open(window.location.href, '_blank', 'noopener,noreferrer')} style={s.secondary}><Text style={s.toolText}>새 탭에서 PASS 열기</Text></Pressable>}
+              {permissionAction === 'settings' && <Pressable accessibilityRole="button" onPress={() => { void Linking.openSettings().catch(() => setVoiceError('설정 앱에서 PASS의 마이크 접근을 허용해 주세요.')); }} style={s.secondary}><Text style={s.toolText}>기기 설정 열기</Text></Pressable>}
               {needsModel && <Pressable accessibilityRole="button" onPress={() => void downloadKoreanModel()} style={s.secondary}><Text style={s.toolText}>한국어 음성 인식 모델 받기</Text></Pressable>}
               {!!modelNote && <Text accessibilityLiveRegion="polite" style={s.note}>{modelNote}</Text>}
               {stage === 'review' && <TextInput accessibilityLabel="음성 인식 내용" multiline value={transcript} onChangeText={setTranscript} placeholder="찾는 선물을 직접 입력할 수 있어요." style={s.transcript}/>}

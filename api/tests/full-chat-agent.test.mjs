@@ -62,6 +62,17 @@ test('model extraction updates all conditions using core while authentication st
   const denied=await f.api.fetch(new Request('https://api.example/api/chat',{method:'POST'}),env);assert.equal(denied.status,401);
 });
 
+test('a later model preference edit keeps named product exclusions for the same recipient',async()=>{
+  const session=ready();
+  session.state.preferences=['avoid_lotion','avoid_item:텀블러'];
+  const f=fixture([{action:'update_conditions',patch:{preferences:['less_sweet']}},finish]);
+  const out=await f.send({session,text:'덜 단 상품으로 추천해줘'});
+  assert.equal(out.status,200);
+  assert.deepEqual(out.data.session.state.preferences,['less_sweet','avoid_lotion','avoid_item:텀블러']);
+  const context=JSON.parse(f.payloads[0].messages[1].content);
+  assert.deepEqual(context.state.preferences,['avoid_lotion']);
+});
+
 test('provider failure has retryable sanitized 503, no partially applied session',async()=>{
   const f=fixture([{action:'update_conditions',patch:{budget:{amount_krw:70000}}},'error']);
   const out=await f.send({});assert.equal(out.status,503);assert.equal(out.data.code,'agent_unavailable');assert.ok(!('session' in out.data));assert.ok(!JSON.stringify(out.data).includes('test-secret'));

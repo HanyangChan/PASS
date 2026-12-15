@@ -3,10 +3,11 @@ import { createAgent } from '../baseline/agents/a-router/index.mjs';
 import { createSession } from '../baseline/src/index.mjs';
 import { runTurn as coreTurn } from '../baseline/src/index.mjs';
 import { engineState, publicState, finishSingle, singleQuestion } from '../lib/single-gift.mjs';
-import { APP_RANKING } from '../lib/engine.mjs';
+import { apply, APP_RANKING } from '../lib/engine.mjs';
 import { validateState } from '../lib/llm.mjs';
 import { createSubagentInterpreter } from '../baseline/agents/a-router/subagents/interpreter.mjs';
 import { FRAGRANCE_NOTICE, FRAGRANCE_TAG } from '../lib/fragrance.mjs';
+import { explicitProductExclusions, retainProductExclusions } from '../baseline/src/vendor/product-exclusions.mjs';
 
 function changedPatch(before, after) {
   const patch={};
@@ -24,6 +25,11 @@ export class RouterInterpretationError extends Error {
 }
 export async function prototypeRouterTurn(input, products, {extract, apiKey, model, fetcher, llmMode='single', signal, ranking=APP_RANKING, ...providerOptions}) {
   const before=input.state;
+  const exclusion=input.operation==='turn' ? explicitProductExclusions(input.text,before,products) : null;
+  if(exclusion) {
+    const turn=finishSingle(before,apply(before,exclusion.patch),input.issues,products,ranking);
+    return {...turn,message:`${exclusion.message}\n${turn.message}`,mode:'rules_fast',agent:'a-router',routing:{agent:'a-router',intent:'conditions',route:'rules',llmCalls:0}};
+  }
   // Existing app intentionally exposes a ONE-gift state, not the multi-set core contract.
   const session={...createSession('prototype-request'),state:engineState(before)};
   const catalog=products.map(p=>({...p,rating_count:p.rating_count??0}));
@@ -32,7 +38,8 @@ export async function prototypeRouterTurn(input, products, {extract, apiKey, mod
     const turn=await extract({text,state:stateBefore,issues:input.issues,history,source:input.source??'typed'},products,{...providerOptions,reasoningEnabled:providerOptions.reasoningEnabled??(model?.startsWith('deepseek-')?false:undefined),apiKey,model,fetcher,retainAllergens:false,additionalInstructions:'Only recipient-attributed facts may update gift conditions. Never apply giver preferences to the recipient. If ownership is unclear, ask a clarification question. When a recipient changes, do not copy prior recipient tastes or restrictions. Do not remove a hard exclusion from an unmentioned condition. A pending shipping question does not prevent accepting other explicit condition updates. Abstract practicality has no preference enum; do not invent one. Return no invented product or explanation.'});
     validateState(turn.session?.state);
     if (!Array.isArray(turn.session.issues)||turn.session.issues.some(q=>typeof q!=='string'||q.length>400)) throw Error('invalid_extraction');
-    return {patch:changedPatch(stateBefore,turn.session.state),questions:turn.session.issues,unresolved:turn.session.issues.length>0};
+    const patch=changedPatch(stateBefore,turn.session.state);
+    return {patch:patch.recipients?patch:retainProductExclusions(stateBefore,patch,text),questions:turn.session.issues,unresolved:turn.session.issues.length>0};
   } : undefined;
   const agent=createAgent({interpret,singleGift:true,ranking});
   const budgetAcknowledged = input.operation==='turn' &&
