@@ -1,4 +1,5 @@
 import { validateState } from '../../../lib/llm.mjs';
+import { usesRecipientMemory } from '../../../lib/memory.mjs';
 import type { ChatSession, ChatMessage, ConditionPatch } from '../domain';
 import type { createLocalChatService } from './chatService';
 import type { ChatAgentMode } from '../chatAgentModes';
@@ -51,7 +52,7 @@ function createChatService(endpoint: string, access: {
   async function request(body: { session: ChatSession; [key: string]: unknown }, signal?: AbortSignal, agentMode?: ServerChatAgentMode) {
     const signals = structuredClone(feedback());
     const scope = feedbackScope();
-    const remembered = memory(body.session.state.recipients);
+    const remembered = usesRecipientMemory(agentMode) ? memory(body.session.state.recipients) : null;
     const authorization = await access.getAuthorization?.();
     const controller = new AbortController(); let timedOut = false;
     const abort = () => controller.abort();

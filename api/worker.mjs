@@ -6,7 +6,7 @@ import { CHAT_IMAGE_MAX_LENGTH, isChatImage, isImageItem } from '../lib/chat-ima
 import { identifyImageItem } from './chat-image.mjs';
 import webCatalog from '../supabase/seed/products-kr.json' with { type: 'json' };
 import { validateRequest, validateState, geminiFailure } from '../lib/llm.mjs';
-import { fastRuleTurn, singleTurn, finishSingle, engineState, singleQuestion, occasionReply } from '../lib/single-gift.mjs';
+import { fastRuleTurn, singleTurn, finishSingle, engineState, singleQuestion, occasionReply, explicitShippingReply } from '../lib/single-gift.mjs';
 import { apply, recommend, APP_RANKING } from '../lib/engine.mjs';
 import { budgetAlternatives } from '../lib/counterfactual.mjs';
 import { prototypeRouterTurn, RouterInterpretationError } from './router-agent.mjs';
@@ -17,7 +17,7 @@ import { FULL_CHAT_RETRY, REVIEW_RETRY } from '../baseline/agents/full-chat/prom
 import { resolveLlm } from '../lib/llm-provider.mjs';
 import { classifyIntent, hasOccasionPhrase, parseConditions } from '../baseline/agents/a-router/parser.mjs';
 import { validProductFeedback } from '../lib/feedback.mjs';
-import { validateMemoryContext } from '../lib/memory.mjs';
+import { validateMemoryContext, usesRecipientMemory } from '../lib/memory.mjs';
 import { parseStudyAuthorization } from '../lib/study.mjs';
 import { excludedItemTerms, excludesNamedItem, explicitProductExclusions, hasProductExclusionCommand, LOTION_EXCLUSION, isLotionProduct } from '../baseline/src/vendor/product-exclusions.mjs';
 
@@ -46,6 +46,8 @@ async function readJson(request, maxBytes = 32768) {
   } finally { clearTimeout(timeout); void reader.cancel().catch(() => {}); }
 }
 function explicitGiftPatch(text, state, shoppingText, fullChat) {
+  const shipping = fullChat ? explicitShippingReply(text) : null;
+  if (shipping !== null) return { budget: { shipping_included: shipping } };
   const occasion = occasionReply(text);
   if (occasion) return { occasion };
   const shopping = shoppingText?.(text);
@@ -251,7 +253,7 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         const chatAgent = surveyMode ?? raw?.agentMode ?? env.CHAT_AGENT;
         const feedbackMode = chatAgent === 'full-chat-feedback-2';
         const ranking = {
-          ...withMemory(feedbackRanking(raw?.feedback, raw?.feedbackScope), raw?.memory),
+          ...withMemory(feedbackRanking(raw?.feedback, raw?.feedbackScope), usesRecipientMemory(chatAgent) ? raw?.memory : null),
           ...(feedbackMode ? { includeBirthdayGiftHistory: true } : {}),
         };
         let llm;

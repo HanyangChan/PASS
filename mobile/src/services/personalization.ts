@@ -1,7 +1,8 @@
 import { normalizeConditions } from '../../../lib/condition-compat.mjs';
 import { CATEGORY_NAMES } from '../../../lib/catalog.mjs';
 import { validateState } from '../../../lib/llm.mjs';
-import { applyOutcome, AVOID_TAGS, confidence, factsToConditions, mergeFacts, proposeFacts, PRIOR, RECALL_CONFIDENCE, validateFact } from '../../../lib/memory.mjs';
+import { applyOutcome, isAvoidancePreference, confidence, factsToConditions, mergeFacts, proposeFacts, PRIOR, RECALL_CONFIDENCE, validateFact } from '../../../lib/memory.mjs';
+import { itemExclusionTerm, itemExclusionPreference } from '../../../baseline/src/vendor/product-exclusions.mjs';
 import { decodeGifts } from '../storage.ts';
 import { extract, initial } from '../../../lib/engine.mjs';
 import { singleInitial } from '../../../lib/single-gift.mjs';
@@ -75,7 +76,7 @@ export function rememberTurn(data: Personalization, before: ChatSession, after: 
 // The giver corrects a remembered taste: the old fact is retired, the opposite one recorded.
 export function flipFact(data: Personalization, id: string, now: string, uuid: Uuid): Personalization {
   const fact = data.facts.find(f => f.id === id && active(f));
-  if (!fact || fact.kind !== 'preference') return data;
+  if (!fact || fact.kind !== 'preference' || itemExclusionTerm(fact.value)) return data;
   // mergeFacts retires the old fact (same value, opposite polarity) and records the new one.
   return { ...data, facts: mergeFacts(data.facts, [{ id: uuid(), person_id: fact.person_id, kind: fact.kind, value: fact.value, polarity: -fact.polarity, source_type: 'stated_by_giver' }], now) as MemoryFact[] };
 }
@@ -88,7 +89,7 @@ export function editFactValue(data: Personalization, id: string, label: string, 
   if (!fact) return data;
   const field = fact.kind === 'allergy' ? 'excluded_ingredients'
     : fact.kind === 'excluded_category' ? 'excluded_categories' : 'preferences';
-  const value = conditionValue(label.trim(), field);
+  const value = itemExclusionTerm(fact.value) ? itemExclusionPreference(label.replace(/\s+제외$/, '')) : conditionValue(label.trim(), field);
   if (value === fact.value) return data;
   const proposal = { ...fact, id: uuid(), value, source_type: 'stated_by_giver' as const };
   try {
@@ -128,7 +129,7 @@ const categoryKeys: Record<string, string> = { ...Object.fromEntries(Object.entr
 // clientInference=false (agent mode) leaves reading tastes from the message to the server: its attribution
 // knows whose taste a phrase is, a whole-message extract does not. It also leaves messages naming several
 // people ("아빠랑 엄마 중에 한 분이…") to the server instead of switching recipients.
-export function personalizeSession(session: ChatSession, data: Personalization, text = '', recipientsOverride?: string[], clientInference = true) {
+export function personalizeSession(session: ChatSession, data: Personalization, text = '', recipientsOverride?: string[], clientInference = true, recallCurrent = false) {
   const current = session.state.recipients;
   const found = recipientsInText(text, data.persons.map(p => p.name));
   if (current.length === 1 && found.length === 1 && sameGrandchildRelation(found[0], current[0])) found[0] = current[0];
@@ -138,19 +139,32 @@ export function personalizeSession(session: ChatSession, data: Personalization, 
   const prepared = switchRecipient(session, recipients);
   const state = normalizeConditions(prepared.state).state;
   const reasons: string[] = [];
-  if (recipients.length !== 1) return { session: { state, issues: prepared.issues }, reasons };
+  if (recipients.length !== 1) return { session: { state, issues: prepared.issues }, explicitState: state, reasons };
   const recipient = state.recipients[0];
   const explicit = clientInference ? (extract(text, initial()).patch as Partial<Conditions>).preferences : undefined;
   if (clientInference && explicit?.length) state.preferences = explicit;
+  const explicitState = { ...state };
   const person = personNamed(data, recipient);
-  if (person && recall) {
+  if (person && (recall || recallCurrent)) {
     // Constraints (allergies, exclusions, profile) become conditions; tastes go to ranking via memoryContext.
     const before = JSON.stringify(state);
     Object.assign(state, factsToConditions(activeFacts(data, person.id), state));
-    if (JSON.stringify(state) !== before || memoryContext(data, recipients)?.facts.some(f => f.polarity > 0 && f.confidence > RECALL_CONFIDENCE)) reasons.push(`${recipient}의 저장된 조건을 반영했어요.`);
+    if (recall && (JSON.stringify(state) !== before || memoryContext(data, recipients)?.facts.some(f => f.polarity > 0 && f.confidence > RECALL_CONFIDENCE))) reasons.push(`${recipient}의 저장된 조건을 반영했어요.`);
   }
   validateState(state);
-  return { session: { state, issues: prepared.issues }, reasons };
+  return { session: { state, issues: prepared.issues }, explicitState, reasons };
+}
+
+// A mode change or reload can reuse this session. Persist what the user supplied,
+// and recompute memory constraints only for modes that use them.
+export function withoutRecalledConditions(session: ChatSession, effective: Conditions, explicit: Conditions, patch?: Partial<Pick<Conditions, 'preferences' | 'excluded_categories' | 'excluded_ingredients'>>): ChatSession {
+  if (JSON.stringify(session.state.recipients) !== JSON.stringify(effective.recipients)) return session;
+  const state = { ...session.state };
+  for (const field of ['preferences', 'excluded_categories', 'excluded_ingredients'] as const) {
+    const recalled = effective[field].filter(value => !explicit[field].includes(value) && !patch?.[field]?.includes(value));
+    state[field] = state[field].filter(value => !recalled.includes(value));
+  }
+  return { ...session, state };
 }
 
 // What a chat request carries for ranking: this person's remembered tastes with confidence, and
@@ -159,7 +173,7 @@ export type MemoryContext = { facts: { kind: 'preference'; value: string; polari
 export function memoryContext(data: Personalization, recipients: string[], now = new Date().toISOString()): MemoryContext | null {
   const person = recipients.length === 1 ? personNamed(data, recipients[0]) : undefined;
   if (!person) return null;
-  const facts = activeFacts(data, person.id).filter(f => f.kind === 'preference' && !AVOID_TAGS.includes(f.value)).slice(0, 60)
+  const facts = activeFacts(data, person.id).filter(f => f.kind === 'preference' && !isAvoidancePreference(f.value)).slice(0, 60)
     .map(f => ({ kind: 'preference' as const, value: f.value, polarity: f.polarity, source_type: f.source_type, confidence: Math.round(confidence(f) * 100) / 100 }));
   const since = Date.parse(now) - 365 * 864e5;
   const given = unique(data.giftEvents.filter(e => e.person_id === person.id && Date.parse(e.given_on) >= since).map(e => e.snapshot.id)).slice(0, 50);

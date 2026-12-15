@@ -8,19 +8,20 @@ import type { usePersonalization } from './usePersonalization';
 import { activeFacts, deleteFact, deleteGift, deletePerson, editFactValue, flipFact, recordGift, setGiftOutcome, type MemoryFact } from './services/personalization';
 import { conditionLabel } from './services/conditionLabels';
 import { isSharedMemoryId } from './services/sharedMemory';
-import { AVOID_TAGS, confidence, RECALL_CONFIDENCE } from '../../lib/memory.mjs';
+import { isAvoidancePreference, confidence, RECALL_CONFIDENCE } from '../../lib/memory.mjs';
+import { itemExclusionTerm } from '../../baseline/src/vendor/product-exclusions.mjs';
 import { colors as c, fonts as f } from './theme';
 import { GiftImage } from './components';
 
 const SOURCE: Record<MemoryFact['source_type'], string> = { self_stated: '본인이 말함', stated_by_giver: '직접 말씀하셨어요', observed_outcome: '선물 반응으로 알았어요', inferred: '짐작했어요' };
-const KIND: Record<MemoryFact['kind'], string> = { preference: '취향', excluded_category: '빼는 선물', allergy: '알레르기', profile: '정보' };
+const KIND: Record<MemoryFact['kind'], string> = { preference: '취향', excluded_category: '빼는 선물', allergy: '피하는 재료', profile: '정보' };
 const level = (fact: MemoryFact) => { const p = confidence(fact); return p >= 0.8 ? '확실해요' : p >= 0.5 ? '아마 그래요' : '잘 모르겠어요'; };
 function describe(fact: MemoryFact) {
   const label = conditionLabel(fact.value);
-  if (fact.kind === 'allergy') return `${label} 알레르기가 있어요.`;
+  if (fact.kind === 'allergy') return `${label} 재료를 피해요.`;
   if (fact.kind === 'excluded_category') return `${label} 선물은 빼요.`;
   if (fact.kind === 'profile') return `${label}에 해당해요.`;
-  if (AVOID_TAGS.includes(fact.value)) return `${label} 조건을 기억했어요.`;
+  if (isAvoidancePreference(fact.value)) return `${label} 조건을 기억했어요.`;
   const name = label.replace(/ 선호$/, '');
   const last = name.charCodeAt(name.length - 1);
   const objectParticle = last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 ? '을' : '를';
@@ -31,7 +32,7 @@ function recommendationEffect(fact: MemoryFact) {
   if (fact.kind === 'allergy') return '이 재료가 든 선물을 추천에서 제외해요.';
   if (fact.kind === 'excluded_category') return '이 종류의 선물을 추천에서 제외해요.';
   if (fact.kind === 'profile') return '받는 분에게 어울리는 선물을 고를 때 참고해요.';
-  if (AVOID_TAGS.includes(fact.value) && fact.polarity > 0) return '다음 선물 추천에 이 조건을 적용해요.';
+  if (isAvoidancePreference(fact.value) && fact.polarity > 0) return '꼼꼼하게 추천에서 이 조건을 적용해요.';
   if (confidence(fact) <= RECALL_CONFIDENCE) return '취향을 더 확인한 뒤 추천에 반영해요.';
   return fact.polarity > 0 ? '이 취향에 맞는 선물을 먼저 살펴봐요.' : '이 종류의 선물은 추천 순위를 낮춰요.';
 }
@@ -108,7 +109,7 @@ export function PersonalizationPanel({ store, saved, disabled: chatPending }: Pr
                 }
               }))}
               {action('취소', () => setEditing(null))}
-              {fact.kind === 'preference' && action(fact.polarity > 0 ? '싫어함으로 고치기' : '좋아함으로 고치기', () => {
+              {fact.kind === 'preference' && !itemExclusionTerm(fact.value) && action(fact.polarity > 0 ? '싫어함으로 고치기' : '좋아함으로 고치기', () => {
                 void store.update(old => flipFact(old, fact.id, now(), randomUUID));
                 setEditing(null);
               })}

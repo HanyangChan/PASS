@@ -37,6 +37,8 @@ test('both recommendation modes apply dietary and dislike paraphrases at the sta
       ['마카롱 잘 못 먹는대요', 'avoid_item:마카롱', 'macaron'],
       ['마카롱은 별로라고 하셔', 'avoid_item:마카롱', 'macaron'],
       ['마카롱을 안좋아해', 'avoid_item:마카롱', 'macaron'],
+      ['마카롱 빼달라고', 'avoid_item:마카롱', 'macaron'],
+      ['우유는 제외해 달라고', '우유', 'macaron'],
     ]) {
       const session = tasteSession();
       const response = await api.fetch(request(body({ agentMode, text, session })), tasteConfig());

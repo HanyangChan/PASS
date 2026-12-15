@@ -11,18 +11,24 @@ export function usePersonalization(repository: PersonalizationRepository, includ
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const latest = useRef<Personalization | null>(null);
+  const loading = useRef<Promise<Personalization> | null>(null);
   const queue = useRef(Promise.resolve());
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
     let mounted = true;
     latest.current = null;
-    repository.load().then(value => { if (mounted) { latest.current = value; setData(value); setReady(true); setError(''); } })
+    const pending = repository.load();
+    loading.current = pending;
+    pending.then(value => { if (mounted) { latest.current = value; setData(value); setReady(true); setError(''); } })
       .catch(() => { if (mounted) setError('받는 사람 기억을 불러오지 못했어요. 다시 시도해주세요.'); });
-    return () => { mounted = false; active.current = false; };
+    return () => { mounted = false; active.current = false; loading.current = null; };
   }, [repository, attempt]);
   function update(change: (old: Personalization) => Personalization) {
+    const pending = loading.current;
     const task = queue.current.then(async () => {
+      if (!latest.current && pending) await pending;
+      if (!active.current || pending !== loading.current) return;
       const old = latest.current;
       if (!old) return;
       const next = change(old);

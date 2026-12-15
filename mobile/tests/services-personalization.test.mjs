@@ -7,7 +7,7 @@ import { confidence } from '../../lib/memory.mjs';
 import {
   createPersonalizationRepository, createCloudPersonalization, emptyPersonalization, rememberTurn, personalizeSession, protectRememberedAllergies,
   decodePersonalization, switchRecipient, assertSameRecipient, recordGift, setGiftOutcome, flipFact, deleteFact, editFactValue, deletePerson, activeFacts, personNamed,
-  migrateV1, recipientsInText, relationOf, memoryContext,
+  migrateV1, recipientsInText, relationOf, memoryContext, withoutRecalledConditions,
 } from '../src/services/personalization.ts';
 import { isSharedMemoryId, sharedCoworkerGift, withSharedMemory } from '../src/services/sharedMemory.ts';
 
@@ -99,6 +99,24 @@ test('a turn with open questions or several recipients remembers nothing', () =>
   const data = memory();
   assert.equal(rememberTurn(data, session(), { state: { ...singleInitial(), recipients: ['어머니'], preferences: ['category:flower'] }, issues: ['확인 질문'] }, '2026-11-01T00:00:00Z', uuid), data);
   assert.equal(rememberTurn(data, session(), { state: { ...singleInitial(), recipients: ['어머니', '친구'], preferences: ['category:flower'] }, issues: [] }, '2026-11-01T00:00:00Z', uuid), data);
+});
+
+test('confirmed chat exclusions and likes persist while recalled conditions stay out of the saved chat', async () => {
+  const owner = '민수';
+  const prior = { state: { ...singleInitial(), recipients: [owner] }, issues: [] };
+  const at = '2026-12-01T00:00:00Z';
+  const learned = { ...prior, state: { ...prior.state, preferences: ['category:toy', 'avoid_item:마카롱'], excluded_ingredients: ['우유'] } };
+  const data = rememberTurn(emptyPersonalization(), prior, learned, at, uuid);
+  assert.deepEqual(activeFacts(data, data.persons[0].id).map(f => f.value), ['category:toy', 'avoid_item:마카롱', '우유']);
+  assert.deepEqual(decodePersonalization(JSON.stringify(data)), data);
+  assert.deepEqual(memoryContext(data, [owner], at).facts.map(f => f.value), ['category:toy']);
+  const recall = personalizeSession(prior, data, '', undefined, false, true);
+  assert.deepEqual(recall.session.state.preferences, ['avoid_item:마카롱']);
+  assert.deepEqual(recall.session.state.excluded_ingredients, ['우유']);
+  assert.deepEqual(withoutRecalledConditions(recall.session, recall.session.state, recall.explicitState), prior);
+  const excluded = { ...prior, state: { ...prior.state, excluded_categories: ['toy'] } };
+  const updated = rememberTurn(data, prior, excluded, '2026-12-02T00:00:00Z', uuid);
+  assert.deepEqual(activeFacts(updated, data.persons[0].id).map(f => f.value), ['avoid_item:마카롱', '우유', 'toy']);
 });
 test('gift reactions move confidence; remembered category tastes rank softly instead of filtering', () => {
   const friend = personalizeSession(session(), liked('친구', '과일'), '친구 선물');

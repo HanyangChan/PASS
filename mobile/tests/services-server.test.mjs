@@ -67,3 +67,17 @@ test('selected response mode is sent for chat, edits and view and verified in th
   });
   await assert.rejects(mismatch.view(turn.session,undefined,'full-chat'),/선택한 추천 방식/);
 });
+
+test('fast requests never call the recipient-memory provider or send its data', async () => {
+  let reads = 0;
+  const sent = [];
+  const service = createServerChatService('https://api.example/api/chat', auth(), 'owner', async (url, options) => {
+    sent.push(JSON.parse(options.body));
+    return transport.fetch(new Request(url, options), { ...config, LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test' });
+  }, undefined, undefined, () => { reads++; return { facts: [], given: ['known-gift'] }; });
+  await service.view(session(), undefined, 'full-chat');
+  await service.view(session(), undefined, 'full-chat-feedback-2');
+  assert.equal(reads, 1);
+  assert.equal(Object.hasOwn(sent[0], 'memory'), false);
+  assert.deepEqual(sent[1].memory.given, ['known-gift']);
+});
