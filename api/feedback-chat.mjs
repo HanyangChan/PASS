@@ -23,7 +23,9 @@ export function feedbackConditionEdit(text, state, pendingQuestion, includePrefe
       patch.same_product !== undefined || patch.budget?.scope !== undefined) return null;
   const addedCategories = (patch.excluded_categories ?? []).filter(category => !state.excluded_categories.includes(category));
   const sameRecipient = state.recipients.length === 1 && !patch.recipients?.some(recipient => recipient !== state.recipients[0]);
-  const directTaste = sameRecipient && statedTaste.test(text);
+  const directTaste = (sameRecipient || !state.recipients.length) && statedTaste.test(text);
+  const ingredientEdit = directTaste && Boolean(patch.excluded_ingredients?.length);
+  const ingredients = directTaste ? (patch.excluded_ingredients ?? []).filter(name => !state.excluded_ingredients.includes(name)) : [];
   const toyEdit = /(?<![가-힣])(?:장난감|완구)(?:을|를|은|는|도)?\s*(?:제외|싫어|안\s*좋아|빼|말고)/.test(text) &&
     patch.excluded_categories?.includes('toy');
   if (!directTaste && addedCategories.some(category => !edibleCategories.has(category) && !(category === 'toy' && toyEdit))) return null;
@@ -34,13 +36,13 @@ export function feedbackConditionEdit(text, state, pendingQuestion, includePrefe
   const fishExcluded = patch.preferences?.includes(FISH_EXCLUSION) && (directTaste || !state.preferences.includes(FISH_EXCLUSION));
   const directPreference = directTaste && patch.preferences?.some(value => !state.preferences.includes(value) &&
     (value.startsWith('category:') || value.startsWith('type:')));
-  if (!categoryEdit && !supportedPreference && !directPreference && !fishExcluded && !(ageProfile && sameRecipient)) return null;
-  return { patch, ageProfile, message: feedbackConditionMessage(addedCategories, ageProfile, fishExcluded, directPreference) };
+  if (!categoryEdit && !supportedPreference && !directPreference && !fishExcluded && !ingredientEdit && !(ageProfile && sameRecipient)) return null;
+  return { patch, ageProfile, message: feedbackConditionMessage([...addedCategories.map(category => CATEGORY_NAMES[category]), ...ingredients], ageProfile, fishExcluded, directPreference) };
 }
 
 const ageLabels = { 'age:child': '어린이로', 'age:teen': '청소년으로', 'age:adult': '성인으로', 'age:elder': '어르신으로' };
-function feedbackConditionMessage(categories, age, fishExcluded, directPreference) {
-  const exclusions = [...categories.map(category => CATEGORY_NAMES[category]), ...(fishExcluded ? ['생선'] : [])];
+function feedbackConditionMessage(exclusions, age, fishExcluded, directPreference) {
+  if (fishExcluded) exclusions.push('생선');
   return [
     age && `받는 분의 연령대를 ${ageLabels[age]} 반영했어요.`,
     exclusions.length > 0 && `${exclusions.join(' · ')} 제외 조건을 적용했어요.`,
@@ -50,7 +52,8 @@ function feedbackConditionMessage(categories, age, fishExcluded, directPreferenc
 
 export function answeredIssues(issues, { patch, ageProfile }) {
   return issues.filter(issue => {
-    if (/성분|알레르기|마감일/.test(issue)) return true;
+    if (/성분|알레르기/.test(issue)) return !patch.excluded_ingredients?.length;
+    if (/마감일/.test(issue)) return true;
     if (patch.budget?.amount_krw && /(?:예산.*얼마|얼마까지)/.test(issue) && !/(?:배송|최소|이상|비교)/.test(issue)) return false;
     if (patch.budget?.shipping_included !== undefined && /배송비.*(?:포함|별도)/.test(issue)) return false;
     if (ageProfile && /연령대|몇\s*(?:살|세)/.test(issue)) return false;

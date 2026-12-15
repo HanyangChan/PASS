@@ -12,6 +12,76 @@ const body = (values = {}) => ({ operation: 'turn', session: { state: singleInit
 const request = (value = body(), headers = {}) => new Request('https://api.example/api/chat', { method: 'POST', headers: { Authorization: 'Bearer test.jwt.value', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(value) });
 const verified = async () => Response.json({ id: 'verified-owner', role: 'authenticated' });
 
+const tasteCatalog = [
+  ['macaron', '수제 마카롱 선물세트', 'snack', ['알류', '우유']],
+  ['cookies', '쿠키 선물세트', 'snack', ['밀']],
+  ['shrimp', '새우 선물세트', 'food', ['새우']],
+  ['honey', '벌꿀 선물세트', 'food', []],
+  ['tea', '전통차 선물세트', 'coffee_tea', []],
+].map(([id, name, category, allergens_declared]) => ({ ...products[0], id, name, category, allergens_declared }));
+const tasteConfig = () => ({ ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' });
+const tasteSession = () => ({ state: { ...singleInitial(), recipients: ['부모님'], occasion: '생일', budget: { amount_krw: 200000, shipping_included: true }, excluded_ingredients: ['견과류'] }, issues: [] });
+
+test('both recommendation modes apply dietary and dislike paraphrases at the stated scope', async () => {
+  const api = createApi({ catalog: async () => tasteCatalog, fetcher: async url => {
+    assert.match(String(url), /\/auth\/v1\/user$/);
+    return verified();
+  } });
+  for (const agentMode of ['full-chat', 'full-chat-feedback-2']) {
+    for (const [text, tag, blocked] of [
+      ['새우 못먹어', '새우', 'shrimp'],
+      ['달걀 들어간 건 못 드세요', '알류', 'macaron'],
+      ['우유가 들어가면 먹을 수가 없대요', '우유', 'macaron'],
+      ['새우는 드시기 어려우셔', '새우', 'shrimp'],
+      ['부모님은 마카롱을 먹질 못해요', 'avoid_item:마카롱', 'macaron'],
+      ['마카롱 잘 못 먹는대요', 'avoid_item:마카롱', 'macaron'],
+      ['마카롱은 별로라고 하셔', 'avoid_item:마카롱', 'macaron'],
+      ['마카롱을 안좋아해', 'avoid_item:마카롱', 'macaron'],
+    ]) {
+      const session = tasteSession();
+      const response = await api.fetch(request(body({ agentMode, text, session })), tasteConfig());
+      assert.equal(response.status, 200, text);
+      const turn = await response.json();
+      const state = turn.session.state;
+      assert.deepEqual(state.budget, session.state.budget);
+      assert.deepEqual(state.recipients, session.state.recipients);
+      assert.deepEqual(state.excluded_categories, []);
+      assert.ok([...state.preferences, ...state.excluded_ingredients].includes(tag), text);
+      assert.ok(state.excluded_ingredients.includes('견과류'), text);
+      assert.ok(turn.view.result.items.length > 0 && !turn.view.result.items.some(product => product.id === blocked), text);
+      assert.match(turn.message, /제외 조건/);
+    }
+    const mixed = await api.fetch(request(body({ agentMode, text: '우유는 못 마시고, 전통차는 좋아하셔', session: tasteSession() })), tasteConfig());
+    assert.equal(mixed.status, 200);
+    const turn = await mixed.json();
+    assert.deepEqual(turn.session.state.excluded_ingredients, ['견과류', '우유']);
+    assert.deepEqual(turn.view.result.items.map(item => item.id), ['tea']);
+  }
+});
+
+test('both agents can apply a grounded item exclusion from an indirect sentence', async () => {
+  for (const agentMode of ['full-chat', 'full-chat-feedback-2']) {
+    let triedUngrounded = false;
+    const api = createApi({ catalog: async () => tasteCatalog, fetcher: async (url, options) => {
+      if (String(url).endsWith('/auth/v1/user')) return verified();
+      const [system, user] = JSON.parse(options.body).messages;
+      const context = JSON.parse(user.content);
+      const model = system.content.includes('action reviewer') ? { verdict: 'pass', issues: [], feedback: '' }
+        : context.observations.length ? { action: 'respond', type: 'result' }
+          : context.capabilityFeedback ? { action: 'update_conditions', patch: { preferences: ['avoid_item:마카롱', 'category:coffee_tea', 'type:tea'] } }
+            : (triedUngrounded = true, { action: 'update_conditions', patch: { preferences: ['avoid_item:벌꿀'] } });
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(model) } }] });
+    } });
+    const text = '부모님은 마카롱 먹으면 속이 뒤집혀서 차라리 차 쪽이 마음에 드신대요.';
+    const result = await api.fetch(request(body({ agentMode, text, session: tasteSession() })), tasteConfig());
+    assert.equal(result.status, 200, agentMode);
+    const turn = await result.json();
+    assert.ok(triedUngrounded);
+    assert.deepEqual(turn.session.state.preferences, ['avoid_item:마카롱', 'category:coffee_tea', 'type:tea']);
+    assert.deepEqual(turn.view.result.items.map(item => item.id), ['tea']);
+  }
+});
+
 test('B and C apply fish exclusions to gulbi and distinguish explicit likes from dislikes', async () => {
   const sample = [
     ['gulbi', '프리미엄 영광굴비 10마리 선물세트 국내산 참조기', 'food'],
