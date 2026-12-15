@@ -76,7 +76,19 @@ export function capabilityFix(context,action) {
 }
 // Actions the server can verify from the user's own words, so a model reviewer cannot argue them into a loop:
 // adding only the gender/age/taste tags the message states (other preferences kept), and the result after that.
+// "1순위는 왜 추천한 거야?", "이거 왜 골랐어?": a why-question about the current picks, with no new condition.
+const WHY=/왜|이유|어째서|근거|무슨\s*기준/;
+const PICK=/추천|골랐|고른|뽑|\d\s*(?:순위|위)|이거|이\s*상품|이\s*선물/;
+export function explainRequest(text) {
+  const t=String(text??'');
+  return WHY.test(t)&&PICK.test(t)&&!/(?:말고|빼|제외|바꿔|원\s*(?:으로|로|이하|까지)|만\s*원|대신)/.test(t);
+}
 export function verifiedAction(context,action) {
+  // A plain why-question over a recommendable state is answered by the explanation tool and its result.
+  if(explainRequest(context.text)&&context.state.recipients?.length&&context.state.budget?.amount_krw) {
+    if(action.action==='explain_recommendation')return !context.observations?.length;
+    if(action.action==='respond'&&action.type==='result')return Boolean(context.observations?.some(o=>o.action==='explain_recommendation'));
+  }
   if((context.state.recipients?.length??0)!==1||REPLACE_CUE.test(context.text??''))return false;
   const said=[...profileTagsFromText(context.text),...tasteTagsFromText(context.text,context.state)];
   if(!said.length)return false;

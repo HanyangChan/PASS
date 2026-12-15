@@ -11,6 +11,7 @@ import { createVoiceSession } from './voiceSession.mjs';
 import { giftOccasions } from '../../lib/single-gift.mjs';
 import { CATEGORIES } from '../../lib/catalog.mjs';
 import { RELATIONS } from '../../lib/price-bands.mjs';
+import { budgetLabel } from './budgetLabel';
 import { normalizeGiftOccasion } from '../../lib/condition-compat.mjs';
 
 import { conditionLabel as toLabel, normalizeEditedConditions } from './services/conditionLabels';
@@ -262,7 +263,7 @@ export function ChatTools({ conditions, onApply, onVoice, mode = 'conditions', p
     ['받는 분', conditions.recipients.join(' · ')],
     ['받는 분 정보', conditions.preferences.filter(value => /^(?:age|gender):/.test(value)).map(toLabel).join(' · ')],
     ['어떤 날', normalizeGiftOccasion(conditions.occasion) ?? ''],
-    ['예산', conditions.budget.amount_krw ? `${(conditions.budget.amount_krw / 10000).toLocaleString('ko-KR')}만 원` : ''],
+    ['예산', conditions.budget.amount_krw ? budgetLabel(conditions.budget.amount_krw) : ''],
     ['알레르기', conditions.excluded_ingredients.join(' · ')],
     ['좋아하는 것', conditions.preferences.filter(value => !/^(?:avoid_|age:|gender:)/.test(value)).map(toLabel).join(' · ')],
     ['제외', [...conditions.excluded_categories.map(toLabel), ...conditions.preferences.filter(value => value.startsWith('avoid_')).map(value => toLabel(value).replace(/ 제외$/, ''))].join(' · ')],

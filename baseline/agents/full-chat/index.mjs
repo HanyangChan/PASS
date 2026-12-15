@@ -61,8 +61,31 @@ function preparePatch(state, patch, userText) {
   return userText === null ? patch : retainProductExclusions(state,patch,userText);
 }
 
+// One gift per request: quantity/same_product/budget.scope are host-owned, so a model that sets them
+// for "10명한테 개당 만원" keeps the per-item budget and drops the rest instead of failing the turn.
+export function singleGiftPatch(patch) {
+  if(!plain(patch))return patch;
+  const {quantity,same_product,...rest}=patch;
+  if(plain(rest.budget)&&'scope' in rest.budget){const {scope,...budget}=rest.budget;rest.budget=budget;if(!Object.keys(budget).length)delete rest.budget;}
+  return rest;
+}
+// Plain-language reason for a rejected patch, returned to the model as capabilityFeedback.
+export function patchProblem(state,patch,userText) {
+  const allowedKeys=['occasion','recipients','budget','preferences','excluded_categories','excluded_ingredients','brand','delivery_by','packaging'];
+  const p=singleGiftPatch(patch)??{};
+  const extra=Object.keys(p).filter(k=>!allowedKeys.includes(k));
+  if(extra.length)return `Unsupported patch field(s): ${extra.join(', ')}. Use only ${allowedKeys.join(', ')}. For several people with a per-item budget, set budget.amount_krw to the per-item amount and recommend one gift.`;
+  const bad=[...(p.preferences??[]).filter(v=>!PREFERENCE_TAGS.includes(v)&&!itemExclusionTerm(v)),...(p.excluded_categories??[]).filter(v=>!CATEGORIES.includes(v)),...(p.excluded_ingredients??[]).filter(v=>!ALLERGEN_NAMES.includes(v))];
+  if(bad.length)return `Unsupported value(s): ${bad.join(', ')}. Use only the allowed preference tags, categories and allergen names; drop a taste that has no allowed tag instead of inventing one, and keep the other stated conditions.`;
+  if(p.packaging!==undefined&&![null,'basic','formal'].includes(p.packaging))return 'packaging must be "formal" (gift wrapping requested), "basic" or null.';
+  if(Array.isArray(p.excluded_ingredients)&&state.excluded_ingredients.some(v=>!p.excluded_ingredients.includes(v)))return 'Keep every existing excluded ingredient in excluded_ingredients unless the user explicitly cancelled it in this message.';
+  return 'The patch did not pass validation. Send only changed, allowed fields with valid values (budget.amount_krw a positive integer, delivery_by YYYY-MM-DD).';
+}
+
 /** B: a single model-driven action/observation loop; no rule intent router or critic. */
-export function createAgent({env={},decide,fetcher=fetch,maxLlmCalls=6,maxToolCalls=5,timeoutMs=20000,ranking}={}) {
+// recoverable (C/꼼꼼하게 only): an out-of-contract patch goes back to the model as feedback, and a repeated
+// action finishes with the result already staged. B keeps its original stop-and-discard behaviour.
+export function createAgent({env={},decide,fetcher=fetch,maxLlmCalls=6,maxToolCalls=5,timeoutMs=20000,ranking,recoverable=false}={}) {
   for (const [value,max] of [[maxLlmCalls,10],[maxToolCalls,5],[timeoutMs,30000]]) if (!Number.isSafeInteger(value)||value<1||value>max) throw new TypeError('Invalid full-chat limit');
   if (decide!==undefined && typeof decide!=='function') throw new TypeError('Invalid decision function');
   return {id:'full-chat',async runTurn({session,request,products,history=[],pendingQuestion='',signal}) {
@@ -138,11 +161,24 @@ export function createAgent({env={},decide,fetcher=fetch,maxLlmCalls=6,maxToolCa
         }
         if(routing.toolCalls>=maxToolCalls) return stop('tool_limit');
         const signature=JSON.stringify({state:staged.state,decision});
-        if(seen.has(signature)) return stop('no_progress');
+        // Repeating an action that already ran on this exact state adds nothing: its result is already
+        // staged, so finish with it instead of discarding the turn (e.g. explain_recommendation twice).
+        if(seen.has(signature)) return recoverable&&last&&!ingredientBlocked&&last.kind!=='question'
+          ? {...last,session:staged,limitations:[],routing:{...routing,intent:last.kind==='comparison'?'compare_budget':last.intent??'recommend',stopReason:'repeated_action'}}
+          : stop('no_progress');
         seen.add(signature);routing.toolCalls++;
         const action=decision.action;
         if(action==='update_conditions') {
-          const patch=preparePatch(staged.state,decision.patch,request.text);
+          let patch;
+          try { patch=preparePatch(staged.state,recoverable?singleGiftPatch(decision.patch):decision.patch,request.text); }
+          catch(error) {
+            // An out-of-contract patch is not executed; the model gets the reason and one more try,
+            // within the same call budget, instead of the whole turn failing with a server error.
+            if(!recoverable||error?.code!=='invalid_input'||routing.llmCalls>=maxLlmCalls) throw error;
+            routing.toolCalls--;seen.delete(signature);
+            capabilityFeedback=patchProblem(staged.state,decision.patch,request.text);
+            continue;
+          }
           const out=await coreTurn({session:staged,products,ranking,request:{kind:'patch',expectedVersion:staged.version,patch}});
           if(!same(out.session.state.recipients,staged.state.recipients) || patch.excluded_ingredients?.length || /알레르기\s*(?:없음|없어|없어요|해제|취소)/.test(request.text)) ingredientBlocked=false;
           staged=out.session;last=out;

@@ -322,3 +322,16 @@ test('signed-in memory syncs only changed rows and retires before it inserts', a
   assert.deepEqual([c.tables.person.length, c.tables.memory_fact.length], [0, 0]);
   assert.deepEqual(await createCloudPersonalization(c.client, 'someone-else').load(), emptyPersonalization());
 });
+
+// QA 2026-12-15: "시어머니 설 선물" was read as 어머니 by the app and as 시어머니 by the server, so the
+// recipient check rejected every answer ("받는 분을 정확히 확인하지 못했어요").
+test('in-law and step-parent words are their own recipients, not 어머니/아버지', () => {
+  assert.deepEqual(recipientsInText('시어머니 설 선물 7만원'), ['시어머니']);
+  assert.deepEqual(recipientsInText('시아버님 생신'), ['시아버지']);
+  assert.deepEqual(recipientsInText('장인어른 생신 선물'), ['장인어른']);
+  assert.deepEqual(recipientsInText('장모님 선물'), ['장모님']);
+  assert.deepEqual(recipientsInText('엄마 생신'), ['어머니']);
+  assert.deepEqual(recipientsInText('장인 정신이 담긴 도자기'), [], 'a bare 장인 is not a recipient');
+  const request = { state: { ...singleInitial(), recipients: ['시어머니'] }, issues: [] };
+  assert.doesNotThrow(() => assertSameRecipient(request, { state: { ...singleInitial(), recipients: ['시어머님'] }, issues: [] }));
+});

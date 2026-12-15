@@ -24,7 +24,17 @@ Empty search results should finish with type=result; do not force a new clarific
 Check tool selection answers the actual request; an explanation requires explain_recommendation and a hypothetical comparison requires compare_budget. A result response requires a tool observation; if observations exist, final response MUST be type=result. General acknowledge/greeting/thanks after a tool would be rejected by the runtime and discard all staged changes. Do not add unnecessary tools after sufficient observations. Avoid repeating an identical tool or patch.
 Only current-turn observations count as executed tools; history and state are not tool observations. Even a result with limitations requires a current-turn observation. search_products is an execution action, NOT a clarification question. Do not label a correct search as unnecessary_question or premature_finish; those issues apply to clarify/respond actions respectively. A short acceptance after a completed result may simply acknowledge; no fresh search is needed unless the user is accepting an unfinished recommendation proposal.
 For conversational requests choose a matching response kind (greeting, thanks, help, acknowledge); do not invent missing gift conditions or force a gift question for a greeting.
+Accept these mappings as correct and do not flag them: "N만원대" => amount_krw=(N+1)*10000; "더 저렴한 걸로" without an amount => 70% of the current budget; a per-item budget for several people => budget.amount_krw only, without quantity; "선물 포장 꼭" => packaging "formal"; a why-question about the current picks => explain_recommendation then respond type=result (not wrong_tool, no clarification about which item); a relation such as 시어머니, 장인어른 or "여자친구 부모님" kept as one recipient. After the current turn's update has already applied every stated condition and a recommendation observation exists, respond type=result is correct; do not ask for the same conditions again.
 The output vocabulary is the actor's available actions. Tool outputs are facts; never invent products/prices. Use a clarification for a genuinely unresolved request, not to avoid a clear supported task. A pass verdict means the action is supported; it is not a guarantee of overall correctness.`;
+
+// C-only guidance for wording the QA pass found ambiguous (2026-12). B's SYSTEM prompt is unchanged.
+export const FEEDBACK_GUIDE = `Additional mappings (apply directly, without asking):
+Budget wording: "N만원대" means from N만 원 up to just under (N+1)만 원, so set amount_krw=(N+1)*10000 (3만원대 => 40000, 30만원대 => 400000, "2~3만원대" => 40000); never ask for the range again. "N만원 안쪽/이내/이하/까지/정도/선" means amount_krw=N*10000. "더 저렴한 걸로/더 싼 걸로" with an amount uses that amount; without one, set amount_krw to 70% of the current budget rounded down to 1000원, then respond type=result. "예산 N만원으로 올려/내려/바꿔" applies that amount.
+Per-item budgets: "10명한테 개당 만원" or "하나에 N원" for several people means one gift at that per-item price: set budget.amount_krw to the per-item amount and recommend; do not set quantity, same_product or scope and do not ask to confirm the quantity.
+Packaging: "선물 포장(이) 꼭/필수/돼야/해줘", "포장해서" sets packaging "formal". Do not ask how to apply it.
+Why-questions: "1순위는 왜 추천했어?", "이거 왜 골랐어?" about the current recommendation => explain_recommendation, then respond type=result. Never ask which recommendation is meant; the current state defines it.
+An exclusion is not a preference: "향수는 말고" adds avoid_fragrance only; do not add category preferences (beauty, makeup) the user did not ask for. "커피 말고 다른 종류로" adds preference "avoid_item:커피" (tea stays allowed), removes category:coffee_tea and type:coffee from preferences if present, and keeps every other condition.
+Recipients: keep the user's relation word as one recipient, e.g. "시어머니", "장인어른", "여자친구 부모님" (one gift for the couple). A remark about one of them ("아버님이 술 좋아하신대요") is a taste for that gift: add category:liquor. "두 분이 같이 쓰실 수 있는 걸로" is a wish, not a field: keep recipients as stated and recommend.`;
 
 const FIRST_ATTEMPT = `Attempt 1 — direct interpretation.
 Use the latest user message and current conditions to choose the next action. Apply supported, clearly stated changes together. Leave unspecified optional fields alone. Ask a question only if the answer would change the operation or a required gift condition.`;
@@ -66,12 +76,16 @@ export function createAgent({env={},fetcher=fetch,maxReviews=1,maxCalls=10,actor
       for(const key of Object.keys(diagnostics.usage))diagnostics.usage[key]+=result.usage[key]??0;
       return result.data;
     };
-    const actorModel=actor??((context,options)=>completion([{role:'system',content:`${SYSTEM}\n\n${actorStages[context.attempt-1]}`},{role:'user',content:JSON.stringify(context)}],validAction,options));
+    const actorModel=actor??((context,options)=>completion([{role:'system',content:`${SYSTEM}\n\n${FEEDBACK_GUIDE}\n\n${actorStages[context.attempt-1]}`},{role:'user',content:JSON.stringify(context)}],validAction,options));
     const reviewModel=reviewer??((context,options)=>completion([{role:'system',content:`${REVIEW_SYSTEM}\n\n${reviewStages[context.attempt-1]}`},{role:'user',content:JSON.stringify(context)}],validReview,options));
     const retry=()=>({action:'clarify',question:REVIEW_RETRY});
-    const exhausted=()=>{diagnostics.limitReached=true;return retry();};
+    // Every staged change already passed review (or the server checks) before it ran. When the review
+    // budget runs out after a current-turn tool result, finish with that verified result instead of
+    // discarding the approved changes and asking the user to repeat the whole request.
+    const finishStaged=context=>context.observations?.length?{action:'respond',type:'result'}:null;
+    const exhausted=context=>{diagnostics.limitReached=true;return finishStaged(context)??retry();};
     const decide=async(context,options)=>{
-      if(count()>=maxCalls)return exhausted();
+      if(count()>=maxCalls)return exhausted(context);
       diagnostics.actorCalls++;
       let action=await actorModel({...structuredClone(context),attempt:1},options);
       if(!validAction(action))throw Error('invalid_action');
@@ -81,7 +95,7 @@ export function createAgent({env={},fetcher=fetch,maxReviews=1,maxCalls=10,actor
       if(verifiedAction(context,action))return action;
       const earlierAttempts=[];
       for(let round=0;round<maxReviews;round++) {
-        if(count()>=maxCalls)return exhausted();
+        if(count()>=maxCalls)return exhausted(context);
         diagnostics.reviewCalls++;
         let review=await reviewModel(structuredClone({...context,attempt:round+1,proposedAction:action,earlierAttempts}),options);
         if(!validReview(review))throw Error('invalid_review');
@@ -104,7 +118,7 @@ export function createAgent({env={},fetcher=fetch,maxReviews=1,maxCalls=10,actor
         }
         diagnostics.reviews.push({action:action.action,round:round+1,verdict:review.verdict,issues:review.issues});
         if(review.verdict==='pass')return action;
-        if(count()>=maxCalls)return exhausted();
+        if(count()>=maxCalls)return exhausted(context);
         diagnostics.actorCalls++;diagnostics.revisions++;
         const validationFeedback={issues:review.issues,feedback:review.feedback};
         earlierAttempts.push({action,validationFeedback});
@@ -119,10 +133,10 @@ export function createAgent({env={},fetcher=fetch,maxReviews=1,maxCalls=10,actor
       const repeatedMutation = action.action === 'update_conditions' && earlierAttempts.some(attempt =>
         attempt.validationFeedback.issues.some(issue => issue === 'ownership' || issue === 'missing_constraint') &&
         orderedJson(attempt.action) === orderedJson(action));
-      return needsSpecificQuestion(action)||repeatedMutation?retry():action;
+      return needsSpecificQuestion(action)||repeatedMutation?finishStaged(context)??retry():action;
     };
     try {
-      const out=await createBaseAgent({...baseOptions,decide,maxLlmCalls:10,timeoutMs}).runTurn(input);
+      const out=await createBaseAgent({...baseOptions,decide,maxLlmCalls:10,timeoutMs,recoverable:true}).runTurn(input);
       return {...out,routing:annotate(out.routing)};
     } catch(error) {
       if(error instanceof FullChatError)throw new FullChatError(error.code,annotate(error.routing));

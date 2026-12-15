@@ -53,9 +53,14 @@ export async function prototypeFullChatTurn(input,products,{env,fetcher,signal,d
   }
   if(input.operation==='conditions'&&input.clearIssues===false) issues=input.issues;
   if(output.kind==='conversation') issues=input.issues;
+  // A retry notice is not a question about the gift: keeping it out of issues leaves the
+  // current recommendation cards on screen while the notice is shown as the message.
+  const retryOnly=issues.length===1&&issues[0]===resend;
+  if(retryOnly) issues=input.issues;
   const turn=finishSingle(before,state,issues,products,ranking);
   let message=turn.message;
-  if(output.kind==='conversation') message=conversation[output.responseType];
+  if(retryOnly) message=resend;
+  else if(output.kind==='conversation') message=conversation[output.responseType];
   else if(output.kind==='comparison') {
     const amount=output.evaluatedState.budget.amount_krw;
     const summary=output.result.cards.length?output.result.cards.map(p=>`${p.rank}위 ${p.name} (${p.budget_cost_krw.toLocaleString('ko-KR')}원)`).join(', '):'조건에 맞는 상품이 없습니다.';

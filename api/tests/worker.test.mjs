@@ -315,12 +315,13 @@ test('C localizes genuine occasion comparisons and records review loops without 
   const ambiguous = await send('생일이나 집들이 선물이 필요해');
   assert.match(ambiguous.message, /생일과 집들이 중 어느 상황인가요/);
   assert.doesNotMatch(ambiguous.message, /occasion/);
+  // Repeating the same search adds nothing; the turn finishes with the result it already has.
   const limited = await send('맞는 후보를 찾아봐줘');
-  assert.doesNotMatch(limited.message, /나누어/);
+  assert.doesNotMatch(limited.message, /나누어|적용하지 못했어요/);
   assert.deepEqual(limited.session.state, state);
-  assert.equal(diagnostics[0].event, 'recommendation_turn_incomplete');
-  assert.equal(diagnostics[0].reason, 'no_progress');
-  assert.doesNotMatch(JSON.stringify(diagnostics), /맞는 후보/);
+  assert.ok(limited.view.result.items.length > 0);
+  assert.equal(limited.routing.stopReason, 'repeated_action');
+  assert.equal(diagnostics.length, 0);
   const resumed = await send('덜 단 상품으로', limited.session);
   assert.deepEqual(resumed.session.issues, []);
   assert.ok(resumed.session.state.preferences.includes('less_sweet'));

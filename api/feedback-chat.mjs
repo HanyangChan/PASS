@@ -1,5 +1,5 @@
 import { classifyIntent, parseConditions } from '../baseline/agents/a-router/parser.mjs';
-import { rankProducts, recommend } from '../lib/engine.mjs';
+import { rankProducts, recommend, diverseTop } from '../lib/engine.mjs';
 import { engineState } from '../lib/single-gift.mjs';
 import { CATEGORY_NAMES } from '../lib/catalog.mjs';
 import { DISLIKES, EXCLUDE_REQUEST, FISH_EXCLUSION, LIKES } from '../baseline/src/vendor/product-exclusions.mjs';
@@ -76,7 +76,7 @@ export function differentProducts(products, state, ranking, shown) {
   const core = engineState(state);
   const previouslyShown = shown ?? new Set(recommend(products, core, ranking).items.map(item => item.id));
   const ranked = rankProducts(products, core, ranking);
-  const items = ranked.items.filter(item => !previouslyShown.has(item.id)).slice(0, 3);
+  const items = diverseTop(ranked.items.filter(item => !previouslyShown.has(item.id)), core, ranking);
   const message = items.length ? '같은 조건에 맞는 다른 상품을 골랐어요.' : '현재 조건에 맞는 다른 상품을 찾지 못했어요. 예산이나 선물 조건을 바꿔볼까요?';
   return {
     result: { ...ranked, items, status: items.length ? 'ready' : 'no_match', message: [message, ranked.notice].filter(Boolean).join(' ') },
