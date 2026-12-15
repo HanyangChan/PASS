@@ -5,6 +5,9 @@ export const LOTION_EXCLUSION = 'avoid_lotion';
 const itemPrefix = 'avoid_item:';
 export const FISH_EXCLUSION = itemPrefix + '생선';
 export const FISH_WORDS = '생선(?:류)?|어류';
+export const BEEF_WORDS = '소\\s*고기|쇠\\s*고기|한우|우육';
+export const MEAT_WORDS = '(?<![가-힣])고기|육류';
+export const FOOD_TASTE_TYPES = ['type:fish', 'type:meat', 'type:beef'];
 // Compose the negation, action and inflection so a change in spacing or politeness
 // does not change what the user asked to avoid.
 const negativeEnding = '(?:요|아(?:요|서)?|어(?:요|서)?|해(?:요|서)?|다(?:고)?|는(?:데|대요?|다(?:고요?)?)|대요?|습니까|습니다|음|함|고|서|셔(?:요|서)?|세요|신(?:다(?:고)?|대요?|데|가요)|십니다|으셔(?:요|서)?|으세요)?';
@@ -19,6 +22,15 @@ const fishName = /생선|어류|굴비|참조기|부세조기|(?:^|\s)조기(?:$
 
 export function isFishProduct(product) {
   return ['food', 'snack'].includes(product.category) && fishName.test(normalizeName(`${product.name ?? ''} ${product.name_en ?? ''}`));
+}
+
+export function foodTypes(product) {
+  if (product.category !== 'food') return [];
+  const title = normalizeName(`${product.name ?? ''} ${product.name_en ?? ''}`);
+  const beef = /(?:소|쇠)\s*고기|한우|우육|\bbeef\b|\bwagyu\b/.test(title);
+  const meat = beef || /돼지고기|한돈|삼겹살|닭고기|오리고기|양고기|오리훈제|\b(?:pork|chicken|duck|lamb|mutton|turkey|bacon)\b/.test(title);
+  return [...(isFishProduct(product) ? ['type:fish'] : []),
+    ...(meat ? ['type:meat'] : []), ...(beef ? ['type:beef'] : [])];
 }
 
 export function beverageTypes(product) {

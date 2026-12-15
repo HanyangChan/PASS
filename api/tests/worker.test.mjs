@@ -171,6 +171,39 @@ test('Feedback Agent applies present dislikes instead of the old taste and keeps
   assert.deepEqual(category.session.state.excluded_categories, ['toy']);
 });
 
+test('both modes recognize beef and meat preferences without carrying an earlier fish requirement', async () => {
+  const sample = [
+    ['beef', '한우 채끝 선물세트'], ['pork', '한돈 돼지고기 선물세트'],
+    ['fish', '영광굴비 선물세트'], ['fruit', '사과 선물세트'],
+  ].map(([id, name]) => ({ ...products[0], id, name, category: 'food', allergens_declared: [] }));
+  const api = createApi({ catalog: async () => sample, fetcher: async url => {
+    assert.match(String(url), /\/auth\/v1\/user$/);
+    return verified();
+  } });
+  for (const agentMode of ['full-chat', 'full-chat-feedback-2']) {
+    for (const [text, type, expected] of [
+      ['부모님은 소고기를 좋아해', 'type:beef', ['beef']],
+      ['부모님은 소고기를 좋아하셔', 'type:beef', ['beef']],
+      ['부모님은 한우를 좋아하셔요', 'type:beef', ['beef']],
+      ['부모님은 고기를 좋아하셔', 'type:meat', ['beef', 'pork']],
+    ]) {
+      const prior = { state: { ...singleInitial(), preferences: ['type:fish', 'age:elder'], excluded_ingredients: ['견과류'] }, issues: [] };
+      const response = await api.fetch(request(body({ agentMode, text, session: prior })), tasteConfig());
+      assert.equal(response.status, 200, text);
+      const turn = await response.json();
+      assert.deepEqual(turn.session.state.recipients, ['부모님']);
+      assert.deepEqual(turn.session.state.preferences, ['age:elder', type]);
+      assert.equal(turn.view.question.key, 'amount');
+      const priced = await api.fetch(request(body({ agentMode, operation: 'conditions', session: turn.session,
+        patch: { budget: { amount_krw: 200000, shipping_included: false } } })), tasteConfig());
+      assert.equal(priced.status, 200);
+      const ranked = await priced.json();
+      assert.deepEqual(ranked.view.result.items.map(item => item.id).sort(), expected);
+      assert.deepEqual(ranked.session.state.excluded_ingredients, ['견과류']);
+    }
+  }
+});
+
 test('photo-only chat sends image bytes for recognition and keeps related products through condition edits', async () => {
   const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
   const makeProduct = (id, name) => ({ ...products[0], id, name, seed_keywords: [] });

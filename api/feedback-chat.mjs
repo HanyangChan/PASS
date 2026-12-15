@@ -43,7 +43,7 @@ export function feedbackConditionEdit(text, state, pendingQuestion, includePrefe
   const core = engineState(state);
   if (classifyIntent(text, core).kind !== 'message') return null;
   if (/(?:덜\s*단|실용적인)\s*(?:음식|식품|상품|제품)(?:은|는|도|을|를)?\s*(?:빼|제외|말고)/.test(text)) return null;
-  const { patch, unresolved, questions, limitations, ageProfile, askOptionalAge } = parseConditions(text, core, { pendingQuestion });
+  const { patch, unresolved, questions, limitations, ageProfile, askOptionalAge, foodTastes } = parseConditions(text, core, { pendingQuestion });
   if (askOptionalAge) return { patch: {}, message: questions[0] };
   if (unresolved || questions.length || limitations?.length || patch.quantity !== undefined ||
       patch.same_product !== undefined || patch.budget?.scope !== undefined) return null;
@@ -61,8 +61,8 @@ export function feedbackConditionEdit(text, state, pendingQuestion, includePrefe
   const supportedPreference = includePreferences && followedPreference.test(text) &&
     patch.preferences?.some(value => ['less_sweet', 'practical', 'category:toy'].includes(value));
   const fishExcluded = patch.preferences?.includes(FISH_EXCLUSION) && (directTaste || !state.preferences.includes(FISH_EXCLUSION));
-  const directPreference = directTaste && patch.preferences?.some(value => !state.preferences.includes(value) &&
-    (value.startsWith('category:') || value.startsWith('type:')));
+  const directPreference = directTaste && (foodTastes?.length || patch.preferences?.some(value => !state.preferences.includes(value) &&
+    (value.startsWith('category:') || value.startsWith('type:'))));
   if (!categoryEdit && !supportedPreference && !directPreference && !fishExcluded && !ingredientEdit && !(ageProfile && sameRecipient)) return null;
   return { patch, ageProfile, message: feedbackConditionMessage([...addedCategories.map(category => CATEGORY_NAMES[category]), ...ingredients], ageProfile, fishExcluded, directPreference) };
 }

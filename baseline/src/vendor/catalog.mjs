@@ -2,7 +2,7 @@ export const CATALOG_ID='amazon-kaggle-v1';
 export const CATEGORIES=['food','snack','coffee_tea','health','beauty','makeup','personal_care','kitchen','decor','jewelry','watch','bag','accessory','audio','toy','fitness','flower','stationery','digital','liquor'];
 // Recipient profile tags describe who the gift is for ("남자아이야", "60대 여성이에요") without replacing the recipient.
 export const PROFILE_TAGS=['gender:male','gender:female','age:child','age:teen','age:adult','age:elder'];
-export const PREFERENCE_TAGS=['less_sweet','unsweetened','practical','type:tea','type:coffee','type:writing','type:bouquet','type:fish','avoid_fragrance','avoid_wine','avoid_lotion',...CATEGORIES.map(c=>`category:${c}`),...PROFILE_TAGS];
+export const PREFERENCE_TAGS=['less_sweet','unsweetened','practical','type:tea','type:coffee','type:writing','type:bouquet','type:fish','type:meat','type:beef','avoid_fragrance','avoid_wine','avoid_lotion',...CATEGORIES.map(c=>`category:${c}`),...PROFILE_TAGS];
 export const CATEGORY_NAMES={food:'식품',snack:'과자·간식',coffee_tea:'커피·차',health:'건강식품',beauty:'뷰티',makeup:'메이크업',personal_care:'생활가전',kitchen:'주방용품',decor:'홈데코',jewelry:'주얼리',watch:'시계',bag:'가방',accessory:'패션소품',audio:'음향기기',toy:'장난감',fitness:'운동용품',flower:'꽃·식물',stationery:'문구',digital:'디지털기기',liquor:'주류'};
 // Recipient groups → categories that usually suit them (ranking tabs and a +1 recommendation boost).
 export const RECIPIENT_CATEGORIES={부모님:['health','food','coffee_tea','kitchen','decor'],친구:['beauty','makeup','jewelry','audio','snack'],직장동료:['coffee_tea','snack','decor','accessory','kitchen']};

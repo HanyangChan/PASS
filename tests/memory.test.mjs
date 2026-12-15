@@ -130,4 +130,11 @@ test('remembered tastes rank softly: stated tastes win, weak facts do nothing, e
   assert.deepEqual(ids(state(), { facts: [fact('category:flower', 0.8)], given: ['flower'] }).slice(0, 2), ['flower2', 'decor'], 'a recent gift sinks below its peers');
   assert.equal(memoryWeights({ facts: [fact('category:flower', 0.9), fact('category:flower', 0.9), fact('category:flower', 0.9)], given: [] }).categories.get('flower').weight, 2, 'capped at +2');
   assert.equal(memoryWeights({ facts: [fact('category:decor', 0.6, -1)], given: [] }).categories.get('decor').weight, -2);
+  const food = [
+    { ...product('a-gulbi', 'food'), name: '영광굴비 선물세트' },
+    { ...product('z-beef', 'food'), name: '한우 채끝 선물세트', allergens_declared: ['쇠고기'] },
+  ];
+  const beefMemory = { memory: { facts: [fact('type:beef', 0.8)], given: [] } };
+  assert.equal(recommend(food, state(), beefMemory).items[0].id, 'z-beef');
+  assert.deepEqual(recommend(food, state({ excluded_ingredients: ['쇠고기'] }), beefMemory).items.map(item => item.id), ['a-gulbi']);
 });

@@ -1,6 +1,6 @@
 import { initial } from '../../src/vendor/engine.mjs';
 import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
-import { DISLIKES, EXCLUDE_REQUEST, FISH_EXCLUSION, FISH_WORDS, LIKES, isFishProduct } from '../../src/vendor/product-exclusions.mjs';
+import { BEEF_WORDS, DISLIKES, EXCLUDE_REQUEST, FISH_EXCLUSION, FISH_WORDS, FOOD_TASTE_TYPES, LIKES, MEAT_WORDS, isFishProduct } from '../../src/vendor/product-exclusions.mjs';
 
 // Occasion words beyond the originals (병문안, 송별회, 프러포즈 …), as a regex alternation. A copy of
 // extractableOccasionSource() from lib/occasions.mjs so this folder stays standalone;
@@ -9,7 +9,7 @@ const EXTRA_OCCASIONS = '프로젝트\\s*완료|프로젝트\\s*종료|반려동
 const categories = [
   ['coffee_tea','커피|홍차|녹차|전통차|(?<![가-힣])차(?=[를을는은도가이로와랑나]|보다|[\\s,.!?]|$)'], ['snack','과자|간식|초콜릿|쿠키|한과|디저트|사탕|젤리|(?<![가-힣])단\\s*(?:것|거|걸)(?=\\s*좋아)'],
   ['health','건강\\s*식품|영양제|비타민|유산균|홍삼|(?<![가-힣])건강(?!\\s*식품)'],
-  ['food','과일|(?<!건강\\s*)식품|음식|기름|오일|고기|한우'], ['beauty','향수|화장품|스킨케어|로션|뷰티(?:\\s*상품)?(?:\\s*전체)?|피부\\s*관리'],
+  ['food',`과일|(?<!건강\\s*)식품|음식|기름|오일|${BEEF_WORDS}|${MEAT_WORDS}`], ['beauty','향수|화장품|스킨케어|로션|뷰티(?:\\s*상품)?(?:\\s*전체)?|피부\\s*관리'],
   ['makeup','메이크업|립스틱|섀도|틴트'], ['fitness','운동|헬스|요가|피트니스|등산|골프|러닝'],
   ['audio','이어폰|헤드폰|헤드셋|스피커|음악|음향기기'], ['jewelry','주얼리|목걸이|팔찌|귀걸이|반지|보석'],
   ['watch','시계'], ['bag','가방|백팩|핸드백|크로스백'], ['accessory','지갑|선글라스|벨트|모자|넥타이|스카프|패션\\s*소품'],
@@ -258,16 +258,36 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
     patch.excluded_ingredients=clearAll?[]:unique([...state.excluded_ingredients.filter(name=>!removed.has(name)),...added]);
   }
   const selectedCategories=new Set();
+  const selectedFoodTypes=new Set();
+  const selectFoodTaste = (type, word) => {
+    const previous = patch.preferences ?? state.preferences;
+    const additive = word && text.includes(`${word}도`);
+    patch.preferences = unique([...(additive ? previous : previous.filter(tag =>
+      !FOOD_TASTE_TYPES.includes(tag) || selectedFoodTypes.has(tag))), type]);
+    selectedFoodTypes.add(type);
+  };
   const tasteEnd='(?=$|[\\s,.!?])';
   take(new RegExp(`(?<![가-힣])(?:${FISH_WORDS})(?:은|는|을|를|이|가|도)?\\s*(?:${DISLIKES}|${EXCLUDE_REQUEST}|말고)${tasteEnd}`,'g'),()=>{
     patch.preferences=unique([...(patch.preferences??state.preferences).filter(value=>value!=='type:fish'),FISH_EXCLUSION]);
   });
   take(new RegExp(`(?<![가-힣])(?:${FISH_WORDS})(?:은|는|을|를|이|가|도)?\\s*${LIKES}${tasteEnd}`,'g'),()=>{
-    patch.preferences=unique([...(patch.preferences??state.preferences).filter(value=>value!==FISH_EXCLUSION),'type:fish']);
+    patch.preferences=(patch.preferences??state.preferences).filter(value=>value!==FISH_EXCLUSION);
+    selectFoodTaste('type:fish', '생선');
   });
-  const like=(cat,word)=>{
+  const beefName = new RegExp(`^(?:${BEEF_WORDS})$`);
+  const meatName = new RegExp(`^(?:${MEAT_WORDS})$`);
+  const like=(cat,word,explicit=false)=>{
     selectedCategories.add(cat);
-    const typed=cat==='coffee_tea'?(/커피/.test(word)?['type:coffee']:['type:tea']):cat==='stationery'&&/필기구|볼펜|만년필|샤프|형광펜|펜/.test(word)?['type:writing']:cat==='flower'&&/꽃다발/.test(word)?['type:bouquet']:isFishProduct({category:cat,name:word})?['type:fish']:[];
+    if (cat==='food') {
+      const foodTaste = explicit && beefName.test(word) ? 'type:beef'
+        : explicit && meatName.test(word) ? 'type:meat' : isFishProduct({category:cat,name:word}) ? 'type:fish' : null;
+      if (foodTaste) selectFoodTaste(foodTaste,word);
+      if (foodTaste === 'type:beef' || foodTaste === 'type:meat') {
+        patch.preferences = patch.preferences.filter(tag=>tag!=='category:food');
+        return;
+      }
+    }
+    const typed=cat==='coffee_tea'?(/커피/.test(word)?['type:coffee']:['type:tea']):cat==='stationery'&&/필기구|볼펜|만년필|샤프|형광펜|펜/.test(word)?['type:writing']:cat==='flower'&&/꽃다발/.test(word)?['type:bouquet']:[];
     patch.preferences=unique([...(patch.preferences??state.preferences),`category:${cat}`,...typed]);
   };
   // "커피 말고 차", "차 말고 커피로": the second item is wanted; the first is just not chosen, not excluded.
@@ -282,11 +302,11 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
     take(new RegExp(`(${LIST})?(${words})(?:\\s*같은\\s*(?:것|거|종류))?(?:는|은|를|을|가|이|도)?\\s*(?:(?:${DISLIKES})${tasteEnd}|${NOT_USE}|${EXCLUDE_REQUEST}${tasteEnd}|말고)`,'g'),(_,list,word)=>{
       for (const [cat] of [...wordsIn(list),[category,word]]) {
         patch.excluded_categories=unique([...(patch.excluded_categories??state.excluded_categories),cat]);
-        patch.preferences=(patch.preferences??state.preferences).filter(x=>x!==`category:${cat}`&&!(cat==='coffee_tea'&&['type:tea','type:coffee'].includes(x))&&!(cat==='food'&&x==='type:fish'));
+        patch.preferences=(patch.preferences??state.preferences).filter(x=>x!==`category:${cat}`&&!(cat==='coffee_tea'&&['type:tea','type:coffee'].includes(x))&&!(cat==='food'&&FOOD_TASTE_TYPES.includes(x)));
       }
     });
     take(new RegExp(`(${WISH_LIST})?(${wishWords(category,words)})(?:\\s*(?:선물\\s*세트|세트|제품|상품|종류|류))?(?:는|은|를|을|가|이|에|도|로|으로)?(?:\\s*(?:하는|하시는|마시는|드시는|듣는|쓰는|모으는|받는)\\s*(?:것|거|걸|건)?(?:을|를)?)?\\s*(?:${LIKES}${tasteEnd}|${LIKE})`,'g'),(_,list,word)=>{
-      for (const [cat,w] of [...wordsIn(list,true),[category,word]]) like(cat,w);
+      for (const [cat,w] of [...wordsIn(list,true),[category,word]]) like(cat,w,true);
     });
   }
   // A bare product word is what they want: "이어폰 같은 거", "장난감", "목걸이 같은 액세서리" (first word wins).
@@ -316,12 +336,12 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   }
   if (patch.quantity!==undefined && (!Number.isSafeInteger(patch.quantity)||patch.quantity<1||patch.quantity>1000)) return question('수량을 1개 이상으로 알려주세요.');
   if(selectedCategories.size&&/(?:으로|로)\s*(?:바꿔|변경)|말고|보다는/.test(text)) {
-    const typeCategory={'type:tea':'coffee_tea','type:coffee':'coffee_tea','type:writing':'stationery','type:bouquet':'flower','type:fish':'food'};
+    const typeCategory={'type:tea':'coffee_tea','type:coffee':'coffee_tea','type:writing':'stationery','type:bouquet':'flower',...Object.fromEntries(FOOD_TASTE_TYPES.map(tag=>[tag,'food']))};
     patch.preferences=patch.preferences.filter(p=>p.startsWith('category:')?selectedCategories.has(p.slice(9)):typeCategory[p]?selectedCategories.has(typeCategory[p]):true);
   }
   const excluded=patch.excluded_categories??state.excluded_categories;
   if ((patch.preferences??[]).some(x=>x.startsWith('category:')&&excluded.includes(x.slice(9)))) return question('선호 상품군과 제외 상품군이 겹쳐요. 적용할 조건을 확인해 주세요.');
-  return {patch,questions:followUps,unresolved:false,route:'rules',...(limitations.length?{limitations:unique(limitations)}:{}),...(ageProfile?{ageProfile}:{})};
+  return {patch,questions:followUps,unresolved:false,route:'rules',...(limitations.length?{limitations:unique(limitations)}:{}),...(ageProfile?{ageProfile}:{}),...(selectedFoodTypes.size?{foodTastes:[...selectedFoodTypes]}:{})};
 }
 
 export function classifyIntent(text, state) {
