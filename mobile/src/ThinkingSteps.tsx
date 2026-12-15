@@ -28,7 +28,7 @@ export function memoryNotes(data: Personalization, conditions: Conditions, items
     return conditions.preferences.includes(fact.value);
   }).map(fact => {
     const label = conditionLabel(fact.value);
-    const detail = fact.kind === 'allergy' ? `${label} 알레르기`
+    const detail = fact.kind === 'allergy' ? `${label} 제외`
       : fact.kind === 'excluded_category' ? `${label} 제외`
       : fact.kind === 'preference' && fact.value.startsWith('category:') ? `${label} 좋아함`
       : label;

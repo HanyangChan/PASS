@@ -80,7 +80,8 @@ import { defaultChatAgentMode, type ChatAgentMode } from './src/chatAgentModes';
 import { AttachmentPicker, type PhotoAttachment } from './src/AttachmentPicker';
 import { recordStorage } from './src/services/recordStorage';
 import { accountLabel } from './src/services/authService';
-import { memoryContext, personalizeSession, emptyPersonalization, assertSameRecipient, protectRememberedAllergies, rememberTurn, createPersonalizationRepository, createCloudPersonalization } from './src/services/personalization';
+import { memoryContext, personalizeSession, emptyPersonalization, assertSameRecipient, protectRememberedAllergies, withoutRecalledConditions, rememberTurn, createPersonalizationRepository, createCloudPersonalization } from './src/services/personalization';
+import { usesRecipientMemory } from '../lib/memory.mjs';
 import { usePersonalization } from './src/usePersonalization';
 import { useAuth } from './src/auth/AuthProvider';
 import { categoryNames, Gift, rankingOccasionOptions, rankingRecipientOptions, rankGifts, selectGifts } from './src/catalog';
@@ -1449,10 +1450,11 @@ function usePassState(studyAuthorization?: string) {
   const viewingDemoExample = useRef(false);
   const [chatRecommendations, setChatRecommendations] = useState<Gift[]>();
   const [restoredRecommendations, setRestoredRecommendations] = useState<Gift[] | null>(null);
+  const [agentMode, setAgentMode] = useState<ChatAgentMode>(defaultChatAgentMode);
   const resumedGuestId = useRef<string | null>(null);
   const deletedPastChats = useRef(new Set<string>());
   const rememberedFor = useCallback((recipients: string[]) => memoryContext(memoryRef.current() ?? emptyPersonalization(), recipients), []);
-  const chatService = useMemo(() => createLocalChatService(catalog.products, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current, rememberedFor), [catalog.products, rememberedFor]);
+  const chatService = useMemo(() => createLocalChatService(catalog.products, () => feedbackEnabledRef.current ? rankingSignalRef.current : [], () => guestSession.current, usesRecipientMemory(agentMode) ? rememberedFor : undefined), [catalog.products, agentMode, rememberedFor]);
   const rankingByRecipient = useMemo(() => rankGifts(rankingCatalog), [rankingCatalog]);
   const cloud = useRef<ReturnType<typeof createCloudRecords> | null>(null);
   const persistence = useRef(createSnapshotPersistence());
@@ -1505,7 +1507,6 @@ function usePassState(studyAuthorization?: string) {
   const [chatPending, setChatPending] = useState(false);
   const [pendingText, setPendingText] = useState('');
   const [pendingNotes, setPendingNotes] = useState<string[]>([]);
-  const [agentMode, setAgentMode] = useState<ChatAgentMode>(defaultChatAgentMode);
   const [chatError, setChatError] = useState(chatConfigurationError);
   const cardFeedbackRef = useRef<CardFeedback[]>([]);
   const chatFlight = useRef<{ revision: number; controller: AbortController | null }>({ revision: 0, controller: null });
@@ -1531,22 +1532,22 @@ function usePassState(studyAuthorization?: string) {
     try {
       // `fresh` is a just-reset session whose state hasn't rendered yet; use it instead of the stale closure.
       const baseSession = fresh ?? session, baseMessages = fresh ? [] : messages;
-      const remembered = memory.current() ?? emptyPersonalization();
-      const personalized = operation === 'turn' ? personalizeSession(baseSession, remembered, text)
-        : operation === 'conditions' && patch?.recipients ? personalizeSession(baseSession, remembered, '', patch.recipients)
-          : null;
-      const requestSession = personalized?.session ?? baseSession;
+      const useMemory = usesRecipientMemory(requestMode);
+      const remembered = useMemory ? memory.current() : null;
+      const personalized = personalizeSession(baseSession, remembered ?? emptyPersonalization(),
+        operation === 'turn' ? text : '', patch?.recipients, !serverChat && operation === 'turn', useMemory);
+      const requestSession = personalized.session;
       const requestPatch = patch?.recipients ? { ...patch, recipients: requestSession.state.recipients } : patch;
-      setPendingNotes(memoryNotes(remembered, requestSession.state));
+      setPendingNotes(remembered ? memoryNotes(remembered, requestSession.state) : []);
       const turn = serverChat
         ? operation === 'turn' ? await serverChat.send(requestSession, text, requestSession.state.recipients.join() === baseSession.state.recipients.join() ? baseMessages : [], source, controller.signal, requestMode, image)
           : operation === 'conditions' ? await serverChat.updateConditions(requestSession, requestPatch!, clearIssues, controller.signal, requestMode)
-          : await serverChat.view(baseSession, controller.signal, requestMode)
+          : await serverChat.view(requestSession, controller.signal, requestMode)
         : operation === 'turn' ? await chatService.send(requestSession, text, baseMessages) : chatService.updateConditions(requestSession, requestPatch ?? {}, clearIssues);
       assertSameRecipient(requestSession, turn.session);
       const rankedConditions = turn.session.state;
-      // A reply can never drop a remembered allergy; the next view is ranked from the protected state.
-      if (remembered.persons.length) turn.session = protectRememberedAllergies(turn.session, remembered);
+      const confirmed = withoutRecalledConditions(turn.session, requestSession.state, personalized.explicitState, patch);
+      if (remembered?.persons.length) turn.session = protectRememberedAllergies(turn.session, remembered);
       // A newer revision (new chat / another send) superseded this one; drop the result without
       // treating it as a failure, so the caller doesn't restore this request's stale draft text.
       if (chatFlight.current.revision !== revision) return null;
@@ -1554,22 +1555,22 @@ function usePassState(studyAuthorization?: string) {
       const view = serverResult?.view ?? chatService.view(turn.session);
       const conditions = serverResult ? rankedConditions : turn.session.state;
       setRecommendation({
-        key: JSON.stringify(turn.session),
+        key: JSON.stringify(confirmed),
         view,
         conditions,
-        notes: memoryNotes(remembered, conditions, view.result.items),
+        notes: remembered ? memoryNotes(remembered, conditions, view.result.items) : [],
         agentMode: serverResult ? requestMode : 'local',
       });
       setRestoredRecommendations(null);
-      if (operation === 'view' && JSON.stringify(turn.session) !== JSON.stringify(baseSession)) setSession(turn.session);
+      if (operation === 'view' && JSON.stringify(confirmed) !== JSON.stringify(baseSession)) setSession(confirmed);
       if (operation !== 'view') {
         viewingDemoExample.current = false;
         const { result } = view;
         if (result.items.length || isDemo) {
           setChatRecommendations(result.items.slice(0, HISTORY_RECOMMENDATION_LIMIT)
-            .map(product => chatService.toGift(product, turn.session.state)));
+            .map(product => chatService.toGift(product, conditions)));
         }
-        setSession(turn.session);
+        setSession(confirmed);
         const recalled = personalized?.reasons.length ? `${personalized.reasons.join(' ')}
 
 ` : '';
@@ -1583,7 +1584,6 @@ function usePassState(studyAuthorization?: string) {
           mode: serverResult?.mode ?? 'local',
           productIds: view.question.key ? [] : result.items.map(product => product.id),
         };
-        const confirmed = turn.session;
         void memory.update(old => rememberTurn(old, baseSession, confirmed, new Date().toISOString(), randomUUID));
       }
       return true;

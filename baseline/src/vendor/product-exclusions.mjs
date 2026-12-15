@@ -27,6 +27,10 @@ export function itemExclusionTerm(value) {
   return term.length >= 2 && term.length <= 64 && term === normalizeName(term) ? term : null;
 }
 
+export function itemExclusionPreference(name) {
+  return itemPrefix + normalizeName(name);
+}
+
 function matchesItem(product, term) {
   if (/^(?:생선(?:류)?|어류)$/.test(term)) return isFishProduct(product);
   return [product.name, product.name_en].some(name => {
@@ -67,7 +71,9 @@ const word = `(?:${names})`;
 const join = '(?:이랑|랑|이나|나|하고|또는|과|와|및|,)';
 const separator = new RegExp(`\\s*${join}\\s*`);
 const include = '(?:제외\\s*(?:를\\s*)?(?:취소|해제)(?:\\s*해\\s*(?:줘(?:요)?|주세요))?|포함해도\\s*(?:돼(?:요)?|됩니다)|다시\\s*넣어\\s*(?:줘(?:요)?|주세요))';
-const exclude = '(?:빼(?:\\s*(?:줘(?:요)?|주세요|고))?|제외(?:\\s*해(?:\\s*(?:줘(?:요)?|주세요))?|\\s*하고)?)';
+const requestEnding = '(?:줘(?:요)?|주세요|줄래(?:요)?|주면\\s*좋(?:겠어(?:요)?|아요)|달라(?:고|니까)?|달랬(?:어|어요)|다오)';
+export const EXCLUDE_REQUEST = `(?:빼(?:\\s*(?:${requestEnding}|고))?|제외(?:\\s*해(?:\\s*${requestEnding})?|\\s*하고)?)(?!\\s*(?:취소|해제))`;
+const exclude = EXCLUDE_REQUEST;
 const negative = `(?:${exclude}|${DISLIKES})`;
 const particle = '(?:만|도|은|는|을|를)?';
 const end = '(?=$|[\\s,.!?])';

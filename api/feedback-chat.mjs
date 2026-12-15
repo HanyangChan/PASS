@@ -2,13 +2,14 @@ import { classifyIntent, parseConditions } from '../baseline/agents/a-router/par
 import { rankProducts, recommend } from '../lib/engine.mjs';
 import { engineState } from '../lib/single-gift.mjs';
 import { CATEGORY_NAMES } from '../lib/catalog.mjs';
-import { DISLIKES, FISH_EXCLUSION, LIKES } from '../baseline/src/vendor/product-exclusions.mjs';
+import { DISLIKES, EXCLUDE_REQUEST, FISH_EXCLUSION, LIKES } from '../baseline/src/vendor/product-exclusions.mjs';
 
 const edibleCategories = new Set(['food', 'snack', 'coffee_tea', 'health']);
 const edibleGift = /먹(?:을|는)\s*(?:것|거|건|걸)|음식|먹거리/;
 const alternateRequest = /^(?:그거\s*말고\s*)?다른\s*(?:상품|제품|선물|것|거)(?:은|는|도|을|를|으로|로)?\s*(?:없(?:나요|나|어(?:요)?|습니까)|있(?:나요|나|어(?:요)?)|(?:추천(?:해)?|보여|골라|찾아|바꿔)\s*(?:줘(?:요)?|주세요)?)?[.!?？\s]*$/;
 const followedPreference = /덜\s*(?:단|달게)|실용적(?:인|으로)|장난감\s*(?:을|를)?\s*(?:선호|좋아)/;
 const statedTaste = new RegExp(`(?:${DISLIKES}|${LIKES})(?=$|[\\s,.!?])`);
+const statedExclusion = new RegExp(`${EXCLUDE_REQUEST}(?=$|[\\s,.!?])`);
 const maxShown = 75;
 
 // Use the shared parser only when it accounts for the full request. In particular, a named
@@ -23,9 +24,10 @@ export function feedbackConditionEdit(text, state, pendingQuestion, includePrefe
       patch.same_product !== undefined || patch.budget?.scope !== undefined) return null;
   const addedCategories = (patch.excluded_categories ?? []).filter(category => !state.excluded_categories.includes(category));
   const sameRecipient = state.recipients.length === 1 && !patch.recipients?.some(recipient => recipient !== state.recipients[0]);
-  const directTaste = (sameRecipient || !state.recipients.length) && statedTaste.test(text);
-  const ingredientEdit = directTaste && Boolean(patch.excluded_ingredients?.length);
-  const ingredients = directTaste ? (patch.excluded_ingredients ?? []).filter(name => !state.excluded_ingredients.includes(name)) : [];
+  const recipientCanBeIdentified = sameRecipient || !state.recipients.length;
+  const directTaste = recipientCanBeIdentified && statedTaste.test(text);
+  const ingredientEdit = recipientCanBeIdentified && (directTaste || statedExclusion.test(text)) && Boolean(patch.excluded_ingredients?.length);
+  const ingredients = ingredientEdit ? patch.excluded_ingredients.filter(name => !state.excluded_ingredients.includes(name)) : [];
   const toyEdit = /(?<![가-힣])(?:장난감|완구)(?:을|를|은|는|도)?\s*(?:제외|싫어|안\s*좋아|빼|말고)/.test(text) &&
     patch.excluded_categories?.includes('toy');
   if (!directTaste && addedCategories.some(category => !edibleCategories.has(category) && !(category === 'toy' && toyEdit))) return null;

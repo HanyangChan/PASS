@@ -13,7 +13,7 @@ const api = createApi({ catalog: async () => products, fetcher: async url => {
 const ask = body => api.fetch(new Request('https://test/api/chat', { method: 'POST', headers: { Authorization: 'Bearer synthetic.jwt', 'Content-Type': 'application/json' }, body: JSON.stringify({ operation: 'view', session: session(), history: [], ...body }) }), env);
 const top = data => data.view.result.items.map(i => i.id);
 
-for (const agentMode of ['a-router', 'full-chat', 'full-chat-feedback-2']) {
+for (const agentMode of ['a-router', 'full-chat-feedback-2']) {
   test(`recipient memory reorders but never changes conditions (${agentMode})`, async () => {
     const plain = await (await ask({ agentMode })).json();
     const [first] = top(plain);
@@ -26,6 +26,30 @@ for (const agentMode of ['a-router', 'full-chat', 'full-chat-feedback-2']) {
     assert.deepEqual(after.session.state, plain.session.state);
   });
 }
+
+test('fast mode ignores carried recipient memory but keeps explicit chat conditions', async () => {
+  const agentMode = 'full-chat';
+  const plain = await (await ask({ agentMode })).json();
+  const after = await (await ask({ agentMode, memory: { facts: [], given: [top(plain)[0]] } })).json();
+  assert.deepEqual(after.session.state, plain.session.state);
+  assert.deepEqual(top(after), top(plain));
+  assert.ok(after.view.result.items.every(item => !item.recently_given));
+});
+
+test('상품값만 completes the shipping choice for a named recipient without an occasion', async () => {
+  const prior = { state: { ...singleInitial(), recipients: ['민수'], budget: { amount_krw: 50000, shipping_included: null } }, issues: [] };
+  for (const agentMode of ['full-chat', 'full-chat-feedback-2']) {
+    const response = await ask({ agentMode, operation: 'turn', source: 'quick_reply', session: prior, text: '상품값만' });
+    assert.equal(response.status, 200);
+    const turn = await response.json();
+    assert.deepEqual(turn.session.state.recipients, ['민수']);
+    assert.deepEqual(turn.session.state.budget, { amount_krw: 50000, shipping_included: false });
+    assert.equal(turn.session.state.occasion, null);
+    assert.equal(turn.view.question.key, null);
+    assert.ok(top(turn).length);
+    assert.doesNotMatch(turn.message, /적용하지 못했어요/);
+  }
+});
 
 test('malformed recipient memory is rejected before ranking', async () => {
   const fact = { kind: 'preference', value: 'category:food', polarity: 1, source_type: 'stated_by_giver', confidence: 0.6 };

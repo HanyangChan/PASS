@@ -1,6 +1,6 @@
 import { initial } from '../../src/vendor/engine.mjs';
 import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
-import { DISLIKES, FISH_EXCLUSION, FISH_WORDS, LIKES, isFishProduct } from '../../src/vendor/product-exclusions.mjs';
+import { DISLIKES, EXCLUDE_REQUEST, FISH_EXCLUSION, FISH_WORDS, LIKES, isFishProduct } from '../../src/vendor/product-exclusions.mjs';
 
 // Occasion words beyond the originals (병문안, 송별회, 프러포즈 …), as a regex alternation. A copy of
 // extractableOccasionSource() from lib/occasions.mjs so this folder stays standalone;
@@ -248,7 +248,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   take(new RegExp(`(?<![가-힣])(${allergenList})(?:는|은|를|을|가|에|도)?\\s*(?:제외\\s*취소|포함해도\\s*돼)`,'g'),
     (_,group)=>listOf(group).forEach(name=>removed.add(name)));
   const hasAllergen=/알레르기/.test(rest);
-  const allergenRe=new RegExp(`(?<![가-힣])(${allergenList})(?:는|은|를|을|가|에|도|이)?(?:\\s*(?:들어가면|들어\\s*있으면|(?:들어간|들어\\s*있는|든|함유된)\\s*(?:것|거|건|걸|제품|상품|음식)(?:은|는|도|을|이|가)?))?\\s*(?:알레르기(?:가|도)?\\s*(?:있어요|있어|있음|있으세요|있으셔|있습니다|있고|있으시고|있는데|있으신데)?|피해야\\s*해|피해줘|빼(?:줘|고|주세요)|빼\\s*주세요|제외(?:해\\s*주세요|해줘|하고|해)?|${DISLIKES}(?=$|[\\s,.!?]))`, 'g');
+  const allergenRe=new RegExp(`(?<![가-힣])(${allergenList})(?:는|은|를|을|가|에|도|이)?(?:\\s*(?:들어가면|들어\\s*있으면|(?:들어간|들어\\s*있는|든|함유된)\\s*(?:것|거|건|걸|제품|상품|음식)(?:은|는|도|을|이|가)?))?\\s*(?:알레르기(?:가|도)?\\s*(?:있어요|있어|있음|있으세요|있으셔|있습니다|있고|있으시고|있는데|있으신데)?|피해야\\s*해|피해줘|${EXCLUDE_REQUEST}(?=$|[\\s,.!?])|${DISLIKES}(?=$|[\\s,.!?]))`, 'g');
   take(allergenRe,(_,group)=>listOf(group).forEach(name=>added.add(name)));
   if (awaitingIngredient) take(new RegExp(`^\\s*(${allergenList})(?:이요|요)?[.!]?\\s*$`),
     (_,group)=>listOf(group).forEach(name=>added.add(name)));
@@ -259,7 +259,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   }
   const selectedCategories=new Set();
   const tasteEnd='(?=$|[\\s,.!?])';
-  take(new RegExp(`(?<![가-힣])(?:${FISH_WORDS})(?:은|는|을|를|이|가|도)?\\s*(?:${DISLIKES}|빼(?:줘|주세요|고)|제외(?:하고|해줘|해\\s*주세요)?|말고)${tasteEnd}`,'g'),()=>{
+  take(new RegExp(`(?<![가-힣])(?:${FISH_WORDS})(?:은|는|을|를|이|가|도)?\\s*(?:${DISLIKES}|${EXCLUDE_REQUEST}|말고)${tasteEnd}`,'g'),()=>{
     patch.preferences=unique([...(patch.preferences??state.preferences).filter(value=>value!=='type:fish'),FISH_EXCLUSION]);
   });
   take(new RegExp(`(?<![가-힣])(?:${FISH_WORDS})(?:은|는|을|를|이|가|도)?\\s*${LIKES}${tasteEnd}`,'g'),()=>{
@@ -279,7 +279,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   for (const [category,words] of categories) {
     take(new RegExp(`(${words})(?:는|은|를|을|가)?\\s*(?:제외\\s*취소|포함해도\\s*돼)`,'g'),()=>{patch.excluded_categories=(patch.excluded_categories??state.excluded_categories).filter(x=>x!==category);});
     // "과자랑 초콜릿은 빼줘", "커피나 차 좋아해": the verb applies to every item of the list before it.
-    take(new RegExp(`(${LIST})?(${words})(?:\\s*같은\\s*(?:것|거|종류))?(?:는|은|를|을|가|이|도)?\\s*(?:(?:${DISLIKES})${tasteEnd}|${NOT_USE}|빼(?:줘|주세요|고)|빼\\s*주세요|제외(?:\\s*해\\s*(?:줘|주세요)|하고)?|말고)`,'g'),(_,list,word)=>{
+    take(new RegExp(`(${LIST})?(${words})(?:\\s*같은\\s*(?:것|거|종류))?(?:는|은|를|을|가|이|도)?\\s*(?:(?:${DISLIKES})${tasteEnd}|${NOT_USE}|${EXCLUDE_REQUEST}${tasteEnd}|말고)`,'g'),(_,list,word)=>{
       for (const [cat] of [...wordsIn(list),[category,word]]) {
         patch.excluded_categories=unique([...(patch.excluded_categories??state.excluded_categories),cat]);
         patch.preferences=(patch.preferences??state.preferences).filter(x=>x!==`category:${cat}`&&!(cat==='coffee_tea'&&['type:tea','type:coffee'].includes(x))&&!(cat==='food'&&x==='type:fish'));
