@@ -22,6 +22,7 @@ const port = Number(process.env.PORT || '3000');
 const localOrigin = `http://127.0.0.1:${port}`;
 const production = process.env.NODE_ENV === 'production' || Boolean(process.env.MINIAPP_APP_ID);
 const localDemo = !production && process.env.PASS_LOCAL_DEMO === '1';
+const demoEnabled = production || localDemo;
 const defaults = eas.build.production.env;
 const demoOrigins = new Set([
   localOrigin, `http://localhost:${port}`,
@@ -116,14 +117,14 @@ async function fileInfo(path) {
   }
 }
 
-async function staticFile(req, res, path, cache, configPath = '/pass-web-config.js') {
+async function staticFile(req, res, path, cache) {
   const info = await fileInfo(path);
   if (!info) return false;
   const extension = extname(path).toLowerCase();
   const type = mime[extension] || 'application/octet-stream';
   if (extension === '.html') {
     const html = await readFile(path, 'utf8');
-    const page = html.replace(/<head(?:\s[^>]*)?>/i, `$&<script src="${configPath}"></script>`);
+    const page = html.replace(/<head(?:\s[^>]*)?>/i, '$&<script src="/pass-web-config.js"></script>');
     send(res, 200, page, type, req.method === 'HEAD');
     return true;
   }
@@ -165,7 +166,7 @@ const worker = createApi({
   catalogBase: '/',
   onDiagnostic: event => console.warn(JSON.stringify(event)),
   studyRecords,
-  demoAccess: createDemoAccess({ localDemo, modelKey: env.LLM_API_KEY, secure: production }),
+  demoAccess: demoEnabled ? createDemoAccess({ modelKey: env.LLM_API_KEY, secure: production }) : undefined,
 });
 const publicConfig = {
   supabaseUrl: env.SUPABASE_URL,
@@ -210,14 +211,8 @@ const server = createServer(async (req, res) => {
       send(res, 404, '요청한 페이지를 찾을 수 없어요.');
       return;
     }
-    if (localDemo && /^\/demo\/?$/.test(path)) {
-      res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
-      res.end();
-      return;
-    }
-    if (path === '/pass-web-config.js' || path === '/demo/pass-web-config.js') {
-      const hostedDemo = path.startsWith('/demo/');
-      const config = { ...publicConfig, ...(localDemo || hostedDemo ? { localDemo: true, demoInviteRequired: hostedDemo } : {}) };
+    if (path === '/pass-web-config.js') {
+      const config = { ...publicConfig, localDemo: demoEnabled };
       send(res, 200, `globalThis.PASS_WEB_CONFIG = ${JSON.stringify(config)};`, mime['.js'], req.method === 'HEAD');
       return;
     }
@@ -225,13 +220,11 @@ const server = createServer(async (req, res) => {
     if (image && await staticFile(req, res, resolve(imageRoot, image[1]), 'public, max-age=3600')) return;
 
     const decoded = decodeURIComponent(path).replace(/\/+$/, '');
-    const hostedDemo = decoded === '/demo' || decoded.startsWith('/demo/');
-    const file = resolve(webRoot, `.${decoded === '/demo' ? '/demo/index.html' : decoded || '/index.html'}`);
-    if (file.startsWith(webRoot + sep) && !decoded.split('/').some(part => part.startsWith('.'))) {
-      const cache = /^\/(?:demo\/)?_expo\/static\//.test(decoded) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
-      const configPath = hostedDemo ? '/demo/pass-web-config.js' : '/pass-web-config.js';
-      if (await staticFile(req, res, file, cache, configPath)) return;
-      if (decoded && !extname(file) && await staticFile(req, res, `${file}.html`, cache, configPath)) return;
+    const file = resolve(webRoot, `.${decoded || '/index.html'}`);
+    if (!/^\/demo(?:\/|$)/.test(decoded) && file.startsWith(webRoot + sep) && !decoded.split('/').some(part => part.startsWith('.'))) {
+      const cache = /^\/_expo\/static\//.test(decoded) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+      if (await staticFile(req, res, file, cache)) return;
+      if (decoded && !extname(file) && await staticFile(req, res, `${file}.html`, cache)) return;
     }
     send(res, 404, '요청한 페이지를 찾을 수 없어요.', undefined, req.method === 'HEAD');
   } catch (error) {

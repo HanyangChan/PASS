@@ -5,7 +5,7 @@ COPY mobile/package.json mobile/package-lock.json ./mobile/
 COPY mobile/scripts/patch-speech-recognition.cjs ./mobile/scripts/
 RUN npm --prefix mobile ci --legacy-peer-deps --no-audit --no-fund
 COPY . .
-RUN npm run build && npm run build:demo
+RUN npm run build
 
 FROM node:22-bookworm-slim
 WORKDIR /app

@@ -202,9 +202,7 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         if (demoStart) {
           if (demoAccess.session(request)) return json({ ok: true });
           await limitRequests(env.DEMO_START_LIMITER, ip);
-          const raw = await readJson(request, 512);
-          const cookie = demoAccess.start(raw?.invite);
-          if (!cookie) throw new ApiError(401, 'unauthorized', '시연 링크를 다시 열어주세요.');
+          const cookie = demoAccess.start();
           return Response.json({ ok: true }, { headers: { ...headers, 'Set-Cookie': cookie } });
         }
         if (!study && env.CHAT_AGENT && ![...selectableAgents, 'full-chat-feedback-1', 'legacy'].includes(env.CHAT_AGENT)) throw new ApiError(503, 'configuration', '추천 에이전트 설정을 확인해주세요.');

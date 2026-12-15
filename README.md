@@ -15,7 +15,6 @@ npm ci
 npm --prefix mobile ci --legacy-peer-deps
 npm --prefix baseline/agents/d-langgraph ci
 npm run build
-npm run build:demo
 ./entrypoint.sh
 ```
 
@@ -23,7 +22,7 @@ npm run build:demo
 
 기존 Worker의 요청 제한은 Node.js 프로세스 단위로 적용됩니다. IP 제한은 소켓 주소를 사용하므로 공유 프록시를 경유하는 배포에서는 해당 프록시 단위로 집계될 수 있습니다.
 
-초대 링크로 여는 `/demo`는 브라우저마다 시연 계정을 만들고 개인 기록을 브라우저에 저장합니다. 지난 대화 3개와 공통 기억·선물 기록은 새 시연 계정에도 표시됩니다. 시연 추천은 같은 주소의 `/api/demo/chat`에서 VibeHub 관리형 모델을 사용합니다. 전용 로컬 환경에서는 `PASS_LOCAL_DEMO=1 ./entrypoint.sh`로 초대 링크 없이 시연할 수 있습니다.
+VibeHub 기본 주소를 열면 브라우저마다 시연 계정이 만들어지고 개인 기록은 브라우저에 저장됩니다. 지난 대화 3개와 공통 기억·선물 기록은 새 시연 계정에도 표시됩니다. 시연 추천은 같은 주소의 `/api/demo/chat`에서 VibeHub 관리형 모델을 사용합니다. 로컬에서는 `PASS_LOCAL_DEMO=1 ./entrypoint.sh`로 시연을 켤 수 있습니다.
 
 ## 아키텍처
 
