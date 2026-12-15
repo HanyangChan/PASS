@@ -2,7 +2,7 @@ import { runTurn as coreTurn } from '../../src/index.mjs';
 import { BaselineError, checkedPatch, validateSession, validateCatalog } from '../../src/contracts.mjs';
 import { CATEGORIES, PREFERENCE_TAGS } from '../../src/vendor/catalog.mjs';
 import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
-import { itemExclusionTerm, modelGiftState, retainProductExclusions, unsupportedModelItemExclusion } from '../../src/vendor/product-exclusions.mjs';
+import { conflictingItemPreferences, itemExclusionTerm, modelGiftState, retainProductExclusions, unsupportedModelItemExclusion } from '../../src/vendor/product-exclusions.mjs';
 import { createLlmFromEnv } from '../../llm/index.mjs';
 import { SYSTEM, FULL_CHAT_RETRY } from './prompts.mjs';
 import { capabilityIssue, capabilityFix } from './capabilities.mjs';
@@ -43,9 +43,14 @@ export class FullChatError extends Error {
 }
 function preparePatch(state, patch, userText) {
   if (!keys(patch,['occasion','recipients','budget','preferences','excluded_categories','excluded_ingredients','brand','delivery_by','packaging']) || (patch.budget !== undefined && !keys(patch.budget,['amount_krw','shipping_included']))) throw new BaselineError('invalid_input');
+  const changedRecipient=patch.recipients?.length && !same(patch.recipients,state.recipients);
+  if (Array.isArray(patch.preferences)) {
+    const prior = changedRecipient ? patch.preferences : [...state.preferences, ...patch.preferences];
+    const removed = new Set(patch.preferences.flatMap(tag => conflictingItemPreferences(tag, prior)));
+    if (removed.size) patch = { ...patch, preferences: patch.preferences.filter(tag => !removed.has(tag)) };
+  }
   const candidate=checkedPatch(state,patch);
   if (candidate.preferences.some(v=>!PREFERENCE_TAGS.includes(v)&&!itemExclusionTerm(v)) || candidate.excluded_categories.some(v=>!CATEGORIES.includes(v)) || candidate.excluded_ingredients.some(v=>!ALLERGEN_NAMES.includes(v)) || ![null,'basic','formal'].includes(candidate.packaging)) throw new BaselineError('invalid_input');
-  const changedRecipient=patch.recipients?.length && !same(patch.recipients,state.recipients);
   if (userText !== null && !changedRecipient && state.excluded_ingredients.some(v=>!candidate.excluded_ingredients.includes(v))) {
     // Hard exclusions can only be removed through an explicit cancellation in this turn.
     const all=/알레르기\s*(?:없음|없어|없어요|해제|취소)/.test(userText);

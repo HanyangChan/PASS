@@ -11,7 +11,7 @@ import { apply, recommend, APP_RANKING } from '../lib/engine.mjs';
 import { budgetAlternatives } from '../lib/counterfactual.mjs';
 import { prototypeRouterTurn, RouterInterpretationError } from './router-agent.mjs';
 import { prototypeFullChatTurn, FullChatError, fullChatIssues } from './full-chat-agent.mjs';
-import { feedbackConditionEdit, answeredIssues, requestsDifferentProducts, shownProducts, differentProducts } from './feedback-chat.mjs';
+import { feedbackConditionEdit, answeredIssues, currentTasteStatement, requestsDifferentProducts, shownProducts, differentProducts } from './feedback-chat.mjs';
 import { createAgent as createFeedbackAgent } from '../baseline/agents/full-chat-feedback/index.mjs';
 import { FULL_CHAT_RETRY, REVIEW_RETRY } from '../baseline/agents/full-chat/prompts.mjs';
 import { resolveLlm } from '../lib/llm-provider.mjs';
@@ -72,7 +72,7 @@ function inputOf(raw, shoppingText, fullChat, feedbackMode) {
     let occasionText, conditionMessage;
     if (raw.operation === 'turn') {
       const turn = validateRequest({ ...session, text: raw.text, history: raw.history, source: raw.source });
-      const productExclusion = explicitProductExclusions(turn.text, session.state);
+      const productExclusion = explicitProductExclusions(turn.text, session.state, undefined, false, feedbackMode);
       if (productExclusion) return { ...turn, operation: 'conditions', patch: productExclusion.patch, productExclusionMessage: productExclusion.message };
       const feedbackEdit = fullChat ? feedbackConditionEdit(turn.text, turn.state, turn.issues[0], feedbackMode) : null;
       if (!feedbackEdit && hasProductExclusionCommand(turn.text, turn.state, fullChat)) return { ...turn, operation: 'turn', checkProductName: true };
@@ -270,7 +270,8 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         }
         const imageOnly = imageTurn && !raw.text.trim();
         if (imageOnly) raw.text = '사진과 비슷한 선물을 추천해 주세요.';
-        let input = inputOf(raw, shoppingText, fullChat, feedbackMode);
+        const currentTaste = feedbackMode && raw?.operation === 'turn' && !imageTurn ? currentTasteStatement(raw.text) : null;
+        let input = inputOf(currentTaste ? { ...raw, text: currentTaste } : raw, shoppingText, fullChat, feedbackMode);
         if (imageTurn) {
           try { imageItem = await identifyImageItem(raw.image, raw.text, llm, request.signal); }
           catch { throw new ApiError(503, 'image_unavailable', '사진 분석에 실패했어요. 다시 시도해 주세요.'); }
@@ -295,10 +296,16 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         }
         let products;
         try { products = await catalog(env, { apiBase }); } catch { throw new ApiError(503, 'catalog_unavailable', '상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해주세요.'); }
-        if (input.checkProductName) {
-          const exclusion = explicitProductExclusions(input.text, input.state, products, fullChat);
-          if (exclusion) input = { ...input, operation: 'conditions', patch: exclusion.patch, productExclusionMessage: exclusion.message };
-          else if (requiresModelConfig) throw unavailableModel();
+        const exclusionText = currentTaste ?? raw?.text;
+        const checkSpecificTaste = feedbackMode && raw?.operation === 'turn' && !imageTurn &&
+          !input.productExclusionMessage && !input.routerPatch?.excluded_ingredients &&
+          typeof exclusionText === 'string' && hasProductExclusionCommand(exclusionText, input.state, true);
+        if (input.checkProductName || checkSpecificTaste) {
+          const exclusion = explicitProductExclusions(exclusionText, input.state, products, fullChat, feedbackMode);
+          if (exclusion && (input.checkProductName || Object.keys(exclusion.patch).length)) {
+            input = { ...input, operation: 'conditions', patch: exclusion.patch, productExclusionMessage: exclusion.message };
+          }
+          else if (input.checkProductName && requiresModelConfig) throw unavailableModel();
         }
         let item = null, itemFilter = null;
         if (!imageTurn && imageItem && input.operation === 'turn') {
