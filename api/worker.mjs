@@ -73,9 +73,9 @@ function inputOf(raw, shoppingText, fullChat, feedbackMode) {
       const productExclusion = explicitProductExclusions(turn.text, session.state);
       if (productExclusion) return { ...turn, operation: 'conditions', patch: productExclusion.patch, productExclusionMessage: productExclusion.message };
       const feedbackEdit = fullChat ? feedbackConditionEdit(turn.text, turn.state, turn.issues[0], feedbackMode) : null;
-      if (!feedbackEdit && hasProductExclusionCommand(turn.text)) return { ...turn, operation: 'turn', checkProductName: true };
+      if (!feedbackEdit && hasProductExclusionCommand(turn.text, turn.state, fullChat)) return { ...turn, operation: 'turn', checkProductName: true };
       const patch = feedbackEdit?.patch ?? explicitGiftPatch(turn.text, session.state, shoppingText, fullChat);
-      if (!patch || (session.issues.length && patch.excluded_ingredients)) {
+      if (!patch || (!feedbackEdit && session.issues.length && patch.excluded_ingredients)) {
         const recommendNow = fullChat && !turn.issues.length && turn.state.excluded_categories.length > 0 &&
           classifyIntent(turn.text, engineState(turn.state)).intent === 'recommend';
         return { ...turn, operation: recommendNow ? 'view' : 'turn' };
@@ -294,7 +294,7 @@ export function createApi({ fetcher = fetch, extract, catalog = defaultCatalog(f
         let products;
         try { products = await catalog(env, { apiBase }); } catch { throw new ApiError(503, 'catalog_unavailable', '상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해주세요.'); }
         if (input.checkProductName) {
-          const exclusion = explicitProductExclusions(input.text, input.state, products);
+          const exclusion = explicitProductExclusions(input.text, input.state, products, fullChat);
           if (exclusion) input = { ...input, operation: 'conditions', patch: exclusion.patch, productExclusionMessage: exclusion.message };
           else if (requiresModelConfig) throw unavailableModel();
         }

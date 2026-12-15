@@ -21,7 +21,7 @@ const categories = [
 ];
 // "안 좋아하셔", "못 드세요", "안 써요": they do not use or like it.
 const NOT_USE = '(?:안|못)\\s*(?:좋아(?:하세요|하셔요|하셔|해요|해)?|드세요|드셔(?:요)?|드시고|드시는|마셔(?:요)?|마시세요|마시고|마시는|써(?:요)?|쓰세요|쓰셔(?:요)?|쓰시고|쓰는|하세요|하셔(?:요)?|해(?:요)?)';
-const FOOD_DISLIKE = `(?:별로(?:\\s*(?:${NOT_USE}|좋아하지\\s*않(?:아|아요|으세요|으셔)|예요|에요|야))?|${NOT_USE}|좋아하지\\s*않(?:아|아요|으세요|으셔))(?=$|[\\s,.!?])`;
+const FOOD_DISLIKE = `(?:${DISLIKES}|${NOT_USE})(?=$|[\\s,.!?])`;
 const GRANDCHILD = '손주|손자|손녀';
 const ALL_WORDS =categories.map(([,words])=>words).join('|');
 // Gift items named in the Korean catalog. They only express a wish ("핸드크림 좋아해" → 뷰티); excluding
@@ -233,8 +233,9 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   take(/(?:너무\s*)?단\s*(?:것|거|건|걸|음식|간식)(?:은|는|을)?\s*(?:싫어(?:하세요|하셔요|하셔|해요|해)?|별로(?:예요|에요|야)?|안\s*좋아(?:하세요|하셔|해요|해)?|피해\s*(?:줘|주세요)|빼\s*(?:줘|주세요)|말고)/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'less_sweet']);});
   take(/덜\s*단|덜\s*달게/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'less_sweet']);});
   take(/실용적(?:인|으로)(?:\s*(?:것|거|걸|건|선물|상품|제품)(?:으로|로)?)?/g,()=>{patch.preferences=unique([...(patch.preferences??state.preferences),'practical']);});
-  const allergens=unique([...ALLERGEN_NAMES,'견과']).sort((a,b)=>b.length-a.length).join('|');
-  const tagOf=name=>name==='견과'?'견과류':name;
+  const ingredientAliases={견과:'견과류',계란:'알류',달걀:'알류',밀가루:'밀',유제품:'우유',소고기:'쇠고기'};
+  const allergens=unique([...ALLERGEN_NAMES,...Object.keys(ingredientAliases)]).sort((a,b)=>b.length-a.length).join('|');
+  const tagOf=name=>ingredientAliases[name]??name;
   const listOf=group=>[...group.matchAll(new RegExp(allergens,'g'))].map(m=>tagOf(m[0]));
   const allergenList=`(?:${allergens})(?:\\s*(?:이랑|랑|하고|와|과|및|그리고|,)\\s*(?:${allergens}))*`;
   const removed=new Set();
@@ -247,7 +248,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   take(new RegExp(`(?<![가-힣])(${allergenList})(?:는|은|를|을|가|에|도)?\\s*(?:제외\\s*취소|포함해도\\s*돼)`,'g'),
     (_,group)=>listOf(group).forEach(name=>removed.add(name)));
   const hasAllergen=/알레르기/.test(rest);
-  const allergenRe=new RegExp(`(?<![가-힣])(${allergenList})(?:는|은|를|을|가|에|도|이)?(?:\\s*(?:들어간|들어있는|들어\\s*있는|든|함유된)\\s*(?:것|거|건|걸|제품|상품|음식)(?:은|는|도|을)?)?\\s*(?:알레르기(?:가|도)?\\s*(?:있어요|있어|있음|있으세요|있으셔|있습니다|있고|있으시고|있는데|있으신데)?|피해야\\s*해|피해줘|빼(?:줘|고|주세요)|빼\\s*주세요|제외(?:해\\s*주세요|해줘|하고|해)?|싫어(?:하세요|해요)?|안\\s*좋아해)`, 'g');
+  const allergenRe=new RegExp(`(?<![가-힣])(${allergenList})(?:는|은|를|을|가|에|도|이)?(?:\\s*(?:들어가면|들어\\s*있으면|(?:들어간|들어\\s*있는|든|함유된)\\s*(?:것|거|건|걸|제품|상품|음식)(?:은|는|도|을|이|가)?))?\\s*(?:알레르기(?:가|도)?\\s*(?:있어요|있어|있음|있으세요|있으셔|있습니다|있고|있으시고|있는데|있으신데)?|피해야\\s*해|피해줘|빼(?:줘|고|주세요)|빼\\s*주세요|제외(?:해\\s*주세요|해줘|하고|해)?|${DISLIKES}(?=$|[\\s,.!?]))`, 'g');
   take(allergenRe,(_,group)=>listOf(group).forEach(name=>added.add(name)));
   if (awaitingIngredient) take(new RegExp(`^\\s*(${allergenList})(?:이요|요)?[.!]?\\s*$`),
     (_,group)=>listOf(group).forEach(name=>added.add(name)));

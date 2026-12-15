@@ -2,7 +2,7 @@ import { runTurn as coreTurn } from '../../src/index.mjs';
 import { BaselineError, checkedPatch, validateSession, validateCatalog } from '../../src/contracts.mjs';
 import { CATEGORIES, PREFERENCE_TAGS } from '../../src/vendor/catalog.mjs';
 import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
-import { itemExclusionTerm, modelGiftState, retainProductExclusions } from '../../src/vendor/product-exclusions.mjs';
+import { itemExclusionTerm, modelGiftState, retainProductExclusions, unsupportedModelItemExclusion } from '../../src/vendor/product-exclusions.mjs';
 import { createLlmFromEnv } from '../../llm/index.mjs';
 import { SYSTEM, FULL_CHAT_RETRY } from './prompts.mjs';
 import { capabilityIssue, capabilityFix } from './capabilities.mjs';
@@ -116,6 +116,10 @@ export function createAgent({env={},decide,fetcher=fetch,maxLlmCalls=6,maxToolCa
         decision=capabilityFix(context,decision)??decision;
         routing.steps.push({action:decision.action,...(decision.type?{type:decision.type}:{})});
         capabilityFeedback=capabilityIssue(context,decision);
+        if(!capabilityFeedback && decision.action==='update_conditions' &&
+            unsupportedModelItemExclusion(staged.state,decision.patch,request.text,products)) {
+          capabilityFeedback='Use an item exclusion only for a concrete target named in the latest message and supported by the catalog. Use the existing ingredient or category fields where appropriate, or ask which item to exclude if the reference is unclear.';
+        }
         if(capabilityFeedback) continue;
         if(decision.action==='clarify') {
           // A needless taste question (taste remembered, or candidates already narrow) goes back for a result.

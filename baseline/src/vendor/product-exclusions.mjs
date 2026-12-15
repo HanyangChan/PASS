@@ -5,7 +5,13 @@ export const LOTION_EXCLUSION = 'avoid_lotion';
 const itemPrefix = 'avoid_item:';
 export const FISH_EXCLUSION = itemPrefix + '생선';
 export const FISH_WORDS = '생선(?:류)?|어류';
-export const DISLIKES = '(?:싫어(?:하(?:셔(?:서|요)?|세요|십니다|시(?:고|는데|면|며)|신(?:데|다(?:고)?)|는(?:데|다고)?|니까|면|니|고|다|면서|셨(?:어요|어))|한다(?:고)?|해(?:서|요)?)?|싫(?:다|어요|습니다)|(?:별로\\s*)?안\\s*좋아(?:하셔(?:서|요)?|하세요|해(?:서|요)?|한다(?:고)?)?|(?:안|못)\\s*(?:드셔(?:서|요)?|드세요|드신다|먹어(?:서|요)?|먹는다)|(?:별로\\s*)?좋아하지(?:는)?\\s*않(?:으셔(?:서|요)?|으세요|아요|아|는다|습니다)|별로(?:예요|에요|야)?)';
+// Compose the negation, action and inflection so a change in spacing or politeness
+// does not change what the user asked to avoid.
+const negativeEnding = '(?:요|아(?:요|서)?|어(?:요|서)?|해(?:요|서)?|다(?:고)?|는(?:데|대요?|다(?:고요?)?)|대요?|습니까|습니다|음|함|고|서|셔(?:요|서)?|세요|신(?:다(?:고)?|대요?|데|가요)|십니다|으셔(?:요|서)?|으세요)?';
+export const CANNOT_CONSUME = `(?:(?:(?:(?:전혀|아예)\\s*|잘\\s+)?(?:안|못)\\s*(?:먹|마시|마셔|드[시셔세신십])|(?:먹|마시|드시)(?:지|질)(?:도)?\\s*(?:못하|못해|않)|(?:먹을|마실|드실)\\s*수(?:가)?\\s*없|(?:먹|마시|드시)기(?:가)?\\s*(?:어려워|어려우|어렵|힘들|힘들어))${negativeEnding})`;
+const dislikeEnding = '(?:하(?:셔(?:서|요)?|세요|십니다|시(?:고|는데|면|며)|신(?:데|다(?:고)?)|는(?:데|다고)?|니까|면|니|고|다|면서|셨(?:어요|어))|한다(?:고)?|한대(?:요)?|해(?:서|요)?|함|해서요)?';
+const notLike = `(?:(?:별로|그다지|별로는)?\\s*(?:안\\s*좋아${dislikeEnding}|(?:좋아|선호)하지(?:는)?\\s*않${negativeEnding}))`;
+export const DISLIKES = `(?:싫어${dislikeEnding}|싫(?:다|어요|습니다)|${notLike}|${CANNOT_CONSUME}|별로(?:예요|에요|야|라고\\s*하(?:셔(?:요)?|세요|신대요?))?)`;
 export const LIKES = '(?:좋아(?:하(?:셔(?:서|요)?|세요|십니다|시(?:고|는데|며)|신(?:데|다(?:고)?)|는(?:데|다고)?|니까|고|다)|한다(?:고)?|해(?:서|요)?|함)?|좋(?:다|습니다|아요|겠어(?:요)?)|선호(?:하셔(?:서|요)?|하세요|한다(?:고)?|해(?:서|요)?)?)';
 
 const normalizeName = value => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -69,13 +75,12 @@ const command = new RegExp(`^(${word}(?:\\s*${join}\\s*${word})*)\\s*${particle}
 const namedTarget = `^([^.!?\\n]{1,100}?)\\s*${particle}\\s*(?:(?:둘\\s*다|모두|전부)\\s*)?`;
 const namedCommand = new RegExp(`${namedTarget}(?:(${include})|${exclude})${end}`);
 const namedDislike = new RegExp(`${namedTarget}${DISLIKES}${end}`);
-function catalogExclusion(text) {
+function catalogExclusion(text, generalTaste) {
   const commandMatch = namedCommand.exec(text);
   if (commandMatch) return commandMatch;
   const dislike = namedDislike.exec(text);
-  // Keep general taste statements in the condition parser. Named fish can be excluded
-  // separately from the whole fish group.
-  return dislike && fishName.test(normalizeName(dislike[1])) ? dislike : null;
+  // Full chat tries a catalog match after the condition parser handles known categories.
+  return dislike && (generalTaste || fishName.test(normalizeName(dislike[1]))) ? dislike : null;
 }
 const recommendationTail = /^(?:(?:나머지(?:는|로)?|다른\s*(?:상품|제품|선물)(?:으로|을|로)?)\s*)?(?:추천(?:해\s*(?:줘(?:요)?|주세요))?|보여\s*(?:줘(?:요)?|주세요)|골라\s*(?:줘(?:요)?|주세요))[.!?]*$/;
 const lotionCancellation = new RegExp(`(?<![가-힣])${lotionWords}\\s*${particle}\\s*${include}${end}`);
@@ -85,8 +90,33 @@ const reserved = new Set([
 ].map(normalizeName));
 const vague = /^(?:이거|그거|저거|이 상품|그 상품|저 상품|이 제품|그 제품|추천 상품|상품|제품|선물)$/;
 
-export function hasProductExclusionCommand(text) {
-  return Boolean(catalogExclusion(text.normalize('NFKC').trim()));
+function exclusionText(text, state) {
+  const normalized = text.normalize('NFKC').trim();
+  const recipient = state?.recipients?.length === 1 ? state.recipients[0] : '';
+  // Strip a subject only when it names the current recipient.
+  if (recipient && normalized.startsWith(recipient)) {
+    const suffix = normalized.slice(recipient.length);
+    const subjectEnd = /^(?:께서는|은|는|이|가)?\s+/.exec(suffix);
+    if (subjectEnd) return suffix.slice(subjectEnd[0].length);
+  }
+  return normalized;
+}
+
+export function hasProductExclusionCommand(text, state, generalTaste = false) {
+  return Boolean(catalogExclusion(exclusionText(text, state), generalTaste));
+}
+
+export function unsupportedModelItemExclusion(state, patch, userText, products) {
+  if (!Array.isArray(patch.preferences)) return null;
+  const evidence = normalizeName(userText);
+  return patch.preferences.find(value => {
+    const term = itemExclusionTerm(value);
+    if (!term || state.preferences.includes(value)) return false;
+    const compactTerm = term.replaceAll(' ', '');
+    const named = term === '생선' ? new RegExp(FISH_WORDS).test(evidence) : evidence.replaceAll(' ', '').includes(compactTerm);
+    const target = resolveTarget(term, state, products);
+    return !named || !target || target.reserved;
+  }) ?? null;
 }
 
 export function retainProductExclusions(state, patch, text) {
@@ -113,18 +143,21 @@ function resolveTarget(name, state, products) {
 }
 
 // Whole exclusion commands run without asking the model to infer a product category.
-export function explicitProductExclusions(text, state, products) {
+export function explicitProductExclusions(text, state, products, generalTaste = false) {
   const edits = new Map();
-  let rest = text.normalize('NFKC').trim();
+  let rest = exclusionText(text, state);
   while (rest) {
     const fixed = command.exec(rest);
-    const match = fixed ?? (products && catalogExclusion(rest));
+    const match = fixed ?? (products && catalogExclusion(rest, generalTaste));
     if (!match) return null;
     const name = match[1].trim();
     const exact = resolveTarget(name, state, products ?? []);
     const matched = exact ? [exact] : (fixed ? name.split(separator) : name.split(/\s*(?:,|그리고)\s*|\s+(?:및|또는)\s+|(?:이랑|랑|이나|하고)\s+/))
       .map(part => resolveTarget(part, state, products ?? []));
     if (matched.some(target => target?.reserved)) return null;
+    // An unclear taste should go through conversation understanding, not return a false
+    // product-not-found message or publish a guessed exclusion.
+    if (matched.some(target => !target) && !fixed && !namedCommand.test(rest)) return null;
     for (const target of matched) {
       if (!target && (name.trim().split(/\s+/).length > 3 || /\d+\s*(?:만|천|원)|예산|배송|주려고|선물로/.test(name))) return null;
       const label = target?.label ?? name;
