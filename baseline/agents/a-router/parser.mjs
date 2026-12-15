@@ -1,5 +1,6 @@
 import { initial } from '../../src/vendor/engine.mjs';
 import { ALLERGEN_NAMES } from '../../src/vendor/allergens.mjs';
+import { DISLIKES, FISH_EXCLUSION, FISH_WORDS, LIKES, isFishProduct } from '../../src/vendor/product-exclusions.mjs';
 
 // Occasion words beyond the originals (병문안, 송별회, 프러포즈 …), as a regex alternation. A copy of
 // extractableOccasionSource() from lib/occasions.mjs so this folder stays standalone;
@@ -256,9 +257,16 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
     patch.excluded_ingredients=clearAll?[]:unique([...state.excluded_ingredients.filter(name=>!removed.has(name)),...added]);
   }
   const selectedCategories=new Set();
+  const tasteEnd='(?=$|[\\s,.!?])';
+  take(new RegExp(`(?<![가-힣])(?:${FISH_WORDS})(?:은|는|을|를|이|가|도)?\\s*(?:${DISLIKES}|빼(?:줘|주세요|고)|제외(?:하고|해줘|해\\s*주세요)?|말고)${tasteEnd}`,'g'),()=>{
+    patch.preferences=unique([...(patch.preferences??state.preferences).filter(value=>value!=='type:fish'),FISH_EXCLUSION]);
+  });
+  take(new RegExp(`(?<![가-힣])(?:${FISH_WORDS})(?:은|는|을|를|이|가|도)?\\s*${LIKES}${tasteEnd}`,'g'),()=>{
+    patch.preferences=unique([...(patch.preferences??state.preferences).filter(value=>value!==FISH_EXCLUSION),'type:fish']);
+  });
   const like=(cat,word)=>{
     selectedCategories.add(cat);
-    const typed=cat==='coffee_tea'?(/커피/.test(word)?['type:coffee']:['type:tea']):cat==='stationery'&&/필기구|볼펜|만년필|샤프|형광펜|펜/.test(word)?['type:writing']:cat==='flower'&&/꽃다발/.test(word)?['type:bouquet']:[];
+    const typed=cat==='coffee_tea'?(/커피/.test(word)?['type:coffee']:['type:tea']):cat==='stationery'&&/필기구|볼펜|만년필|샤프|형광펜|펜/.test(word)?['type:writing']:cat==='flower'&&/꽃다발/.test(word)?['type:bouquet']:isFishProduct({category:cat,name:word})?['type:fish']:[];
     patch.preferences=unique([...(patch.preferences??state.preferences),`category:${cat}`,...typed]);
   };
   // "커피 말고 차", "차 말고 커피로": the second item is wanted; the first is just not chosen, not excluded.
@@ -270,13 +278,13 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   for (const [category,words] of categories) {
     take(new RegExp(`(${words})(?:는|은|를|을|가)?\\s*(?:제외\\s*취소|포함해도\\s*돼)`,'g'),()=>{patch.excluded_categories=(patch.excluded_categories??state.excluded_categories).filter(x=>x!==category);});
     // "과자랑 초콜릿은 빼줘", "커피나 차 좋아해": the verb applies to every item of the list before it.
-    take(new RegExp(`(${LIST})?(${words})(?:는|은|를|을|가|도)?\\s*(?:좋아하지\\s*않(?:아요|아|으세요|으셔)|${NOT_USE}|싫어(?:하세요|하셔|해요|해)?|빼(?:줘|주세요|고)|빼\\s*주세요|제외(?:\\s*해\\s*(?:줘|주세요)|하고)?|말고|별로)`,'g'),(_,list,word)=>{
+    take(new RegExp(`(${LIST})?(${words})(?:\\s*같은\\s*(?:것|거|종류))?(?:는|은|를|을|가|이|도)?\\s*(?:(?:${DISLIKES})${tasteEnd}|${NOT_USE}|빼(?:줘|주세요|고)|빼\\s*주세요|제외(?:\\s*해\\s*(?:줘|주세요)|하고)?|말고)`,'g'),(_,list,word)=>{
       for (const [cat] of [...wordsIn(list),[category,word]]) {
         patch.excluded_categories=unique([...(patch.excluded_categories??state.excluded_categories),cat]);
-        patch.preferences=(patch.preferences??state.preferences).filter(x=>x!==`category:${cat}`&&!(cat==='coffee_tea'&&['type:tea','type:coffee'].includes(x)));
+        patch.preferences=(patch.preferences??state.preferences).filter(x=>x!==`category:${cat}`&&!(cat==='coffee_tea'&&['type:tea','type:coffee'].includes(x))&&!(cat==='food'&&x==='type:fish'));
       }
     });
-    take(new RegExp(`(${WISH_LIST})?(${wishWords(category,words)})(?:\\s*(?:선물\\s*세트|세트|제품|상품|종류|류))?(?:는|은|를|을|가|이|에|도|로|으로)?(?:\\s*(?:하는|하시는|마시는|드시는|듣는|쓰는|모으는|받는)\\s*(?:것|거|걸|건)?(?:을|를)?)?\\s*(?:${LIKE})`,'g'),(_,list,word)=>{
+    take(new RegExp(`(${WISH_LIST})?(${wishWords(category,words)})(?:\\s*(?:선물\\s*세트|세트|제품|상품|종류|류))?(?:는|은|를|을|가|이|에|도|로|으로)?(?:\\s*(?:하는|하시는|마시는|드시는|듣는|쓰는|모으는|받는)\\s*(?:것|거|걸|건)?(?:을|를)?)?\\s*(?:${LIKES}${tasteEnd}|${LIKE})`,'g'),(_,list,word)=>{
       for (const [cat,w] of [...wordsIn(list,true),[category,word]]) like(cat,w);
     });
   }
@@ -307,7 +315,7 @@ export function parseConditions(text, state, { pendingQuestion = '' } = {}) {
   }
   if (patch.quantity!==undefined && (!Number.isSafeInteger(patch.quantity)||patch.quantity<1||patch.quantity>1000)) return question('수량을 1개 이상으로 알려주세요.');
   if(selectedCategories.size&&/(?:으로|로)\s*(?:바꿔|변경)|말고|보다는/.test(text)) {
-    const typeCategory={'type:tea':'coffee_tea','type:coffee':'coffee_tea','type:writing':'stationery','type:bouquet':'flower'};
+    const typeCategory={'type:tea':'coffee_tea','type:coffee':'coffee_tea','type:writing':'stationery','type:bouquet':'flower','type:fish':'food'};
     patch.preferences=patch.preferences.filter(p=>p.startsWith('category:')?selectedCategories.has(p.slice(9)):typeCategory[p]?selectedCategories.has(typeCategory[p]):true);
   }
   const excluded=patch.excluded_categories??state.excluded_categories;

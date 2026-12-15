@@ -12,6 +12,53 @@ const body = (values = {}) => ({ operation: 'turn', session: { state: singleInit
 const request = (value = body(), headers = {}) => new Request('https://api.example/api/chat', { method: 'POST', headers: { Authorization: 'Bearer test.jwt.value', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(value) });
 const verified = async () => Response.json({ id: 'verified-owner', role: 'authenticated' });
 
+test('B and C apply fish exclusions to gulbi and distinguish explicit likes from dislikes', async () => {
+  const sample = [
+    ['gulbi', '프리미엄 영광굴비 10마리 선물세트 국내산 참조기', 'food'],
+    ['salmon', '훈제 연어 선물세트', 'food'],
+    ['beef', '한우 선물세트', 'food'],
+    ['shrimp', '새우 선물세트', 'food'],
+    ['tea', '전통차 선물세트', 'coffee_tea'],
+  ].map(([id, name, category]) => ({ ...products[0], id, name, category }));
+  const api = createApi({ catalog: async () => sample, fetcher: async url => {
+    assert.match(String(url), /\/auth\/v1\/user$/);
+    return verified();
+  } });
+  const config = { ...env(), LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.example/v1' };
+  const state = { ...singleInitial(), recipients: ['부모님'], occasion: '생일', budget: { amount_krw: 200000, shipping_included: true }, preferences: ['avoid_item:마사지기'] };
+  for (const agentMode of ['full-chat', 'full-chat-feedback-2']) {
+    const send = async (text, session = { state, issues: [] }, operation = 'turn') => {
+      const response = await api.fetch(request(body({ agentMode, text, session, operation })), config);
+      assert.equal(response.status, 200, text);
+      return response.json();
+    };
+    for (const text of ['생선은 싫어하셔', '생선은 빼줘', '생선을 안 좋아한다고', '부모님은 생선류가 싫다', '생선은 안 드셔', '생선은 별로 안 좋아해요']) {
+      const result = await send(text);
+      assert.deepEqual(result.session.state.preferences, ['avoid_item:마사지기', 'avoid_item:생선'], text);
+      assert.deepEqual(result.session.state.budget, state.budget);
+      assert.match(result.message, /생선 제외/);
+      assert.ok(result.view.result.items.some(item => item.id === 'beef'));
+      assert.ok(result.view.result.items.some(item => item.id === 'shrimp'));
+      assert.ok(result.view.result.items.every(item => !['gulbi', 'salmon'].includes(item.id)));
+    }
+    const previous = { state: { ...state, preferences: [...state.preferences, 'avoid_item:생선'] }, issues: [] };
+    assert.ok((await send('', previous, 'view')).view.result.items.every(item => !['gulbi', 'salmon'].includes(item.id)));
+    const like = await send('생선이 좋다', previous);
+    assert.deepEqual(like.session.state.preferences, ['avoid_item:마사지기', 'type:fish']);
+    assert.deepEqual(like.view.result.items.map(item => item.id).sort(), ['gulbi', 'salmon']);
+    const specific = await send('굴비를 싫어한다', like.session);
+    assert.ok(specific.session.state.preferences.includes('avoid_item:굴비'));
+    assert.deepEqual(specific.view.result.items.map(item => item.id), ['salmon']);
+    const likedTea = await send('전통차를 좋아한다');
+    assert.deepEqual(likedTea.view.result.items.map(item => item.id), ['tea']);
+    const combinedTaste = await send('생선도 좋아해', likedTea.session);
+    assert.deepEqual(combinedTaste.view.result.items.map(item => item.id).sort(), ['gulbi', 'salmon', 'tea']);
+    const dislikedTea = await send('차는 좋아하지 않아요', likedTea.session);
+    assert.deepEqual(dislikedTea.session.state.excluded_categories, ['coffee_tea']);
+    assert.ok(dislikedTea.view.result.items.every(item => item.id !== 'tea'));
+  }
+});
+
 test('photo-only chat sends image bytes for recognition and keeps related products through condition edits', async () => {
   const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
   const makeProduct = (id, name) => ({ ...products[0], id, name, seed_keywords: [] });
