@@ -4,15 +4,16 @@ import { Text, TextInput } from './Typography';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2, X } from 'lucide-react-native';
 import { Chip } from './components';
 import { calendarEventKinds, type CalendarEvent, type CalendarEventKind } from './domain';
-import { daysUntil, isValidMonthDay, nextOccurrence, upcomingWithin } from './services/calendarDates';
+import { christmasEvent, daysUntil, isChristmasEvent, isValidMonthDay, nextOccurrence, upcomingWithin } from './services/calendarDates';
 import { colors as c, fonts as f, mobileWebMaxWidth } from './theme';
 import { sheetStyles } from './sheetStyles';
 
-export const eventKindMeta = {
+const eventKindMeta = {
   birthday: { label: '생일', emoji: '🎂' },
   anniversary: { label: '기념일', emoji: '💝' },
   etc: { label: '기타', emoji: '📌' },
 };
+export const eventEmoji = (event: CalendarEvent) => event.id === christmasEvent.id ? '🎄' : eventKindMeta[event.kind].emoji;
 export const ddayLabel = (days: number) => days === 0 ? 'D-day' : `D-${days}`;
 const pad = (value: number) => String(value).padStart(2, '0');
 const monthDay = (date: Date) => `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -91,6 +92,10 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
     const date = `${pad(Number(month))}-${pad(Number(day))}`;
     if (!isValidMonthDay(date)) {
       setFormError('월과 일을 확인해 주세요.');
+      return;
+    }
+    if (isChristmasEvent({ title, date })) {
+      setFormError('크리스마스는 이미 기본 일정에 있어요.');
       return;
     }
     onAdd(title, date, kind);
@@ -181,12 +186,12 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
         {selectedEvents.length ? selectedEvents.map(event => (
           <View key={event.id} style={s.eventCard}>
           <View style={s.eventRow}>
-            <View style={s.eventIcon}><Text style={s.emoji}>{eventKindMeta[event.kind].emoji}</Text></View>
+            <View style={s.eventIcon}><Text style={s.emoji}>{eventEmoji(event)}</Text></View>
             <View style={s.flex}>
               <Text style={s.eventName}>{event.title}</Text>
-              <Text style={s.caption}>{eventKindMeta[event.kind].label} · 매년 반복{selectedIsPast ? ' · 지난 일정' : ''}</Text>
+              <Text style={s.caption}>{event.id === christmasEvent.id ? '기본 일정' : eventKindMeta[event.kind].label} · 매년 반복{selectedIsPast ? ' · 지난 일정' : ''}</Text>
             </View>
-            {removeId === event.id ? (
+            {event.id !== christmasEvent.id && (removeId === event.id ? (
               <>
                 <Pressable accessibilityRole="button" onPress={() => setRemoveId(null)} style={s.secondary}>
                   <Text style={s.caption}>취소</Text>
@@ -199,7 +204,7 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
               <Pressable accessibilityRole="button" accessibilityLabel={`${event.title} 삭제`} onPress={() => setRemoveId(event.id)} style={s.iconButton}>
                 <Trash2 size={17} color={c.muted} />
               </Pressable>
-            )}
+            ))}
           </View>
           {/* The event already says who and which day, so recommendations can start from it directly. */}
           <Pressable
@@ -230,31 +235,41 @@ export function CalendarScreen({ events, ready, loadError, onRetry, onAdd, onRem
             <Text accessibilityRole="header" style={[s.sectionTitle, s.flex]}>다가오는 일정</Text>
             <Text style={s.caption}>앞으로 {upcomingDays}일</Text>
           </View>
-          <View style={s.agenda}>
-            {!upcoming.length && <Text style={s.subtitle}>다가오는 일정이 없어요.</Text>}
-            {upcoming.map(event => {
-              const next = nextOccurrence(event.date, today);
-              return (
-                <View key={event.id} style={s.agendaItem}>
-                  <Pressable accessibilityRole="button" onPress={() => { selectDate(next); scrollRef.current?.scrollTo({ y: 0, animated: true }); }} style={s.agendaRow}>
-                    <Text style={s.agendaDate}>{next.getFullYear() !== today.getFullYear() ? `${next.getFullYear()}.` : ''}{next.getMonth() + 1}.{pad(next.getDate())}</Text>
-                    <Text style={[s.eventName, s.flex]}>{event.title}</Text>
-                    <Text style={s.dday}>{ddayLabel(daysUntil(event.date, today))}</Text>
-                    <ChevronRight size={15} color={c.muted} />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`다가오는 일정 ${event.title} 선물 추천받기`}
-                    onPress={() => onRecommend(event)}
-                    style={({ pressed }) => [s.recommend, pressed && s.recommendPressed]}
-                  >
-                    <Sparkles size={16} color={c.primary} />
-                    <Text style={s.actionLabel}>이 기념일의 선물 추천받기</Text>
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
+          {upcoming.length ? upcoming.map(event => {
+            const next = nextOccurrence(event.date, today);
+            return (
+              <View key={event.id} style={s.eventCard}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="캘린더에서 이 날짜를 열어요"
+                  onPress={() => { selectDate(next); scrollRef.current?.scrollTo({ y: 0, animated: true }); }}
+                  style={s.agendaRow}
+                >
+                  <View style={s.eventIcon}><Text style={s.emoji}>{eventEmoji(event)}</Text></View>
+                  <View style={s.flex}>
+                    <Text style={s.eventName}>{event.title}</Text>
+                    <Text style={s.caption}>{next.getFullYear() !== today.getFullYear() ? `${next.getFullYear()}년 ` : ''}{next.getMonth() + 1}월 {next.getDate()}일</Text>
+                  </View>
+                  <Text style={s.dday}>{ddayLabel(daysUntil(event.date, today))}</Text>
+                  <ChevronRight size={15} color={c.muted} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`다가오는 일정 ${event.title} 선물 추천받기`}
+                  onPress={() => onRecommend(event)}
+                  style={({ pressed }) => [s.recommend, pressed && s.recommendPressed]}
+                >
+                  <Sparkles size={16} color={c.primary} />
+                  <Text style={s.actionLabel}>선물 추천받기</Text>
+                </Pressable>
+              </View>
+            );
+          }) : (
+            <View style={s.event}>
+              <View style={s.eventIcon}><CalendarDays size={20} color={c.primary} /></View>
+              <Text style={[s.subtitle, s.flex]}>다가오는 일정이 없어요.</Text>
+            </View>
+          )}
         </View>
       )}
 
@@ -335,10 +350,7 @@ const s = StyleSheet.create({
   recommend: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: c.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   recommendPressed: { backgroundColor: c.tint },
   eventName: { color: c.text, fontFamily: f.bold, fontSize: 14, lineHeight: 22 },
-  agenda: { backgroundColor: c.white, borderRadius: 16, overflow: 'hidden' },
-  agendaItem: { paddingHorizontal: 12, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border },
-  agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 8 },
-  agendaDate: { minWidth: 38, color: c.muted, fontFamily: f.medium, fontSize: 13 },
+  agendaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
   dday: { color: c.primary, backgroundColor: c.tint, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontFamily: f.bold, fontSize: 12 },
   overlay: { flex: 1, backgroundColor: '#00000055', justifyContent: 'center', alignItems: 'center', padding: 16 },
   sheet: { backgroundColor: c.white, maxWidth: mobileWebMaxWidth - 32, width: '100%', maxHeight: '95%', borderRadius: 22, overflow: 'hidden' },
