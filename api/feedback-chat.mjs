@@ -32,7 +32,8 @@ export function feedbackConditionEdit(text, state, pendingQuestion, includePrefe
   const supportedPreference = includePreferences && followedPreference.test(text) &&
     patch.preferences?.some(value => ['less_sweet', 'practical', 'category:toy'].includes(value));
   const fishExcluded = patch.preferences?.includes(FISH_EXCLUSION) && (directTaste || !state.preferences.includes(FISH_EXCLUSION));
-  const directPreference = directTaste && patch.preferences?.some(value => value.startsWith('category:') || value.startsWith('type:'));
+  const directPreference = directTaste && patch.preferences?.some(value => !state.preferences.includes(value) &&
+    (value.startsWith('category:') || value.startsWith('type:')));
   if (!categoryEdit && !supportedPreference && !directPreference && !fishExcluded && !(ageProfile && sameRecipient)) return null;
   return { patch, ageProfile, message: feedbackConditionMessage(addedCategories, ageProfile, fishExcluded, directPreference) };
 }
