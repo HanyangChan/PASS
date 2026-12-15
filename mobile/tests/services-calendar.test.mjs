@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeCalendarEvents } from '../src/storage.ts';
-import { isValidMonthDay, daysUntil, nextOccurrence, sortByUpcoming, upcomingWithin } from '../src/services/calendarDates.ts';
+import { christmasEvent, isValidMonthDay, daysUntil, nextOccurrence, sortByUpcoming, upcomingWithin, withDefaultCalendarEvents } from '../src/services/calendarDates.ts';
 import { createCalendarRepository } from '../src/services/calendarRepository.ts';
 const event = (id, date, kind = 'birthday') => ({ id, title: `이벤트 ${id}`, date, kind });
 
@@ -41,6 +41,17 @@ test('the next 30 days omit yesterday’s occurrence and include dates across th
   const today = new Date(2026, 11, 13, 18);
   const events = [event('yesterday', '12-12'), event('today', '12-13'), event('new-year', '01-01'), event('outside', '01-13')];
   assert.deepEqual(upcomingWithin(events, 30, today).map(e => e.id), ['today', 'new-year']);
+});
+
+test('Christmas appears once every December without changing stored events', () => {
+  const stored = [{ ...christmasEvent, id: 'old', title: ' 크리스마스 ' }, event('personal', '12-25')];
+  const events = withDefaultCalendarEvents(stored);
+  assert.deepEqual(events, [christmasEvent, stored[1]]);
+  assert.equal(stored.length, 2);
+  for (const year of [2026, 2027]) {
+    assert.deepEqual(upcomingWithin(events, 30, new Date(year, 11, 15)), events);
+    assert.deepEqual(upcomingWithin(events, 30, new Date(year, 11, 26)), []);
+  }
 });
 
 test('calendarRepository persists events and restores them with decodeCalendarEvents', async () => {

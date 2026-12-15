@@ -72,7 +72,7 @@ import FilterIcon from './assets/figma/filter.svg';
 import { colors as c, fonts as f } from './src/theme';
 import { sheetStyles } from './src/sheetStyles';
 import { LargeTextSwitch, Text, TextInput, useLargeText, useTextSize } from './src/Typography';
-import { CalendarScreen, ddayLabel, eventKindMeta } from './src/CalendarScreen';
+import { CalendarScreen, ddayLabel, eventEmoji } from './src/CalendarScreen';
 import { ChatTools } from './src/ChatTools';
 import { ChoiceSummary, memoryNotes, ThinkingSteps } from './src/ThinkingSteps';
 import { AgentModeControl, AgentModeStatus, AgentModeToggle } from './src/AgentModeControl';
@@ -100,7 +100,7 @@ import { randomUUID } from './src/randomId';
 import { createDemoChatService, createServerChatService, createStudyChatService, resolveChatUrl, type ServerChatAgentMode } from './src/services/serverChatService';
 import type { StudyChatProps } from './src/survey/RecordingChat';
 import type { StudyTurn } from './src/survey/studyClient';
-import { daysUntil, upcomingWithin } from './src/services/calendarDates';
+import { christmasEvent, daysUntil, upcomingWithin, withDefaultCalendarEvents } from './src/services/calendarDates';
 import type { ChatSession, ChatMessage, EngineProduct, CalendarEvent, CalendarEventKind } from './src/domain';
 import {
   Chip,
@@ -384,7 +384,8 @@ export function AppContent({
     setEvents((old) => [...old, { id: randomUUID(), title: title.trim(), date, kind }]);
   const removeEvent = (id: string) =>
     setEvents((old) => old.filter((e) => e.id !== id));
-  const upcomingEvents = upcomingWithin(events, 7);
+  const calendarEvents = useMemo(() => withDefaultCalendarEvents(events), [events]);
+  const upcomingEvents = upcomingWithin(calendarEvents, 7);
   const displayedRecommendation = recommendation?.key === JSON.stringify(session)
     && (recommendation.agentMode === (surveyMode ?? agentMode) || recommendation.agentMode === 'local') ? recommendation : null;
   const { question, result, comparison } = displayedRecommendation?.view ?? chatService.view(session);
@@ -797,7 +798,7 @@ export function AppContent({
                     onPress={() => navigate('calendar')}
                     style={s.eventBanner}
                   >
-                    <Text style={s.eventBannerEmoji}>{eventKindMeta[upcomingEvents[0].kind].emoji}</Text>
+                    <Text style={s.eventBannerEmoji}>{eventEmoji(upcomingEvents[0])}</Text>
                     <View style={s.flex}>
                       <Text style={s.eventBannerText}>
                         {upcomingEvents.length === 1
@@ -1152,7 +1153,7 @@ export function AppContent({
               </>
             ) : screen === 'calendar' ? (
               <CalendarScreen
-                events={events}
+                events={calendarEvents}
                 ready={eventsReady}
                 loadError={calendarLoadError}
                 onRetry={retryCalendarLoad}
@@ -1163,7 +1164,7 @@ export function AppContent({
                   // Add the day when the title alone does not say it ("민수" → "민수 생일").
                   const title = event.title.trim();
                   const day = event.kind === 'birthday' && !/생일|생신/.test(title) ? ' 생일'
-                    : event.kind === 'anniversary' && !/기념/.test(title) ? ' 기념일' : '';
+                    : event.kind === 'anniversary' && event.id !== christmasEvent.id && !/기념/.test(title) ? ' 기념일' : '';
                   chatNew(`${title}${day} 선물 추천해 주세요`);
                 }}
               />

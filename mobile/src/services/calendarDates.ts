@@ -1,3 +1,15 @@
+import type { CalendarEvent } from '../domain.ts';
+
+export const christmasEvent = { id: 'holiday:christmas', title: '크리스마스', date: '12-25', kind: 'anniversary' } as const satisfies CalendarEvent;
+
+export function isChristmasEvent(event: Pick<CalendarEvent, 'title' | 'date'>) {
+  return event.date === christmasEvent.date && event.title.trim() === christmasEvent.title;
+}
+
+export function withDefaultCalendarEvents(events: readonly CalendarEvent[]): CalendarEvent[] {
+  return [christmasEvent, ...events.filter(event => event.id !== christmasEvent.id && !isChristmasEvent(event))];
+}
+
 // Recurring dates use MM-DD. February 29 occurs only in leap years.
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
