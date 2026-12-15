@@ -66,7 +66,17 @@ const negative = `(?:${exclude}|${DISLIKES})`;
 const particle = '(?:만|도|은|는|을|를)?';
 const end = '(?=$|[\\s,.!?])';
 const command = new RegExp(`^(${word}(?:\\s*${join}\\s*${word})*)\\s*${particle}\\s*(?:(?:둘\\s*다|모두|전부)\\s*)?(?:(${include})|말고|${negative})${end}`);
-const namedCommand = new RegExp(`^([^.!?\\n]{1,100}?)\\s*${particle}\\s*(?:(?:둘\\s*다|모두|전부)\\s*)?(?:(${include})|${negative})${end}`);
+const namedTarget = `^([^.!?\\n]{1,100}?)\\s*${particle}\\s*(?:(?:둘\\s*다|모두|전부)\\s*)?`;
+const namedCommand = new RegExp(`${namedTarget}(?:(${include})|${exclude})${end}`);
+const namedDislike = new RegExp(`${namedTarget}${DISLIKES}${end}`);
+function catalogExclusion(text) {
+  const commandMatch = namedCommand.exec(text);
+  if (commandMatch) return commandMatch;
+  const dislike = namedDislike.exec(text);
+  // Keep general taste statements in the condition parser. Named fish can be excluded
+  // separately from the whole fish group.
+  return dislike && fishName.test(normalizeName(dislike[1])) ? dislike : null;
+}
 const recommendationTail = /^(?:(?:나머지(?:는|로)?|다른\s*(?:상품|제품|선물)(?:으로|을|로)?)\s*)?(?:추천(?:해\s*(?:줘(?:요)?|주세요))?|보여\s*(?:줘(?:요)?|주세요)|골라\s*(?:줘(?:요)?|주세요))[.!?]*$/;
 const lotionCancellation = new RegExp(`(?<![가-힣])${lotionWords}\\s*${particle}\\s*${include}${end}`);
 const reserved = new Set([
@@ -76,7 +86,7 @@ const reserved = new Set([
 const vague = /^(?:이거|그거|저거|이 상품|그 상품|저 상품|이 제품|그 제품|추천 상품|상품|제품|선물)$/;
 
 export function hasProductExclusionCommand(text) {
-  return namedCommand.test(text.normalize('NFKC').trim());
+  return Boolean(catalogExclusion(text.normalize('NFKC').trim()));
 }
 
 export function retainProductExclusions(state, patch, text) {
@@ -108,7 +118,7 @@ export function explicitProductExclusions(text, state, products) {
   let rest = text.normalize('NFKC').trim();
   while (rest) {
     const fixed = command.exec(rest);
-    const match = fixed ?? (products && namedCommand.exec(rest));
+    const match = fixed ?? (products && catalogExclusion(rest));
     if (!match) return null;
     const name = match[1].trim();
     const exact = resolveTarget(name, state, products ?? []);
